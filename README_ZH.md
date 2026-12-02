@@ -48,6 +48,8 @@ python3 examples/quickstart_verify.py
 
 ## 核心对比（统一底座 `deepseek-v4-flash`, `temperature=0`, Apache-2.0 `pypdfium2`）
 
+AnchorDoc 和 PageIndex 都支持 **无向量检索（vectorless RAG）**。下表的 LLM 预建树是本项目自建的 12 页窗口基线。在相同的 39 道题上，这个基线的端到端准确率为 35.9%，AnchorDoc v0.5 为 79.5%。我们另用同一份模拟财报核对了三条结论：官方 PageIndex SDK 和修复后的 AnchorDoc 都识别出了抄错年份的数字。[样本与原始结果](benchmarks/LEADERBOARD.md#numeric-claim-check-with-the-official-pageindex-sdk)。[实验明细](benchmarks/LEADERBOARD.md#12-upfront-indexing-cost-vs-pageindex-style-llm-tree-indexing-8-sec-10-ks-1814-pages-39-questions) · [PageIndex](https://github.com/VectifyAI/PageIndex)
+
 | 方案 | 建索引成本（250 页 PDF） | FinanceBench 全量 150 题 E2E | 多页证据找全 (AllGold@5) | MMLongBench-Doc (101 题) |
 |---|---:|---:|---:|---|
 | 传统平铺切块 BM25 | `0.3s` · `0` 次 LLM | `33.3%` | `32.0%` | `36.6%`（图表 `0.0%`） |
@@ -68,7 +70,7 @@ python3 examples/quickstart_verify.py
 - **`CLAIM_METRIC_MISMATCH`**：保留 `computation="verified"`（计算已核验），同时拦截指标偷换——例如用 `rev - cogs = 480`（毛利）冒充同表中的 `Net Income / 净利润`（同页实际净利润为 `125`）；
 - **`UNIT_SCALE_MISMATCH`**：百万（`in millions`）与十亿（`billions`）偷换（同时放行合法换算如 `$1,200M == $1.2B`）；
 - **`PP_VS_PCT_CONFUSION`**：基于 AST 根结构精确区分单比率增速（`(a-b)/b*100` → `%`）与双比率差值（`(gp24/rev24*100) - (gp23/rev23*100)` → `pp`）；
-- **`FORMULA_OPERAND_UNBOUND`（防证据洗白）**：支持公式直接引用已绑定单元格操作数名（如 `rev - cogs`），任何公式里未绑定到已核验操作数的变量或数值字面量一律拦截（包括混合公式 `rev - 700`，即使同时提交了合法的 `rev=1200, cogs=720`）；
+- **`FORMULA_OPERAND_UNBOUND`** 标记缺少来源的变量和取数。例如只有 `cogs` 的单元格证据时，`(550 - cogs) / 550 * 100` 中的 550 仍待核验。比值转为百分数时，核验器识别换算因子 100。显式写入的 `20%` 需要百分数证据。原文取数按印出的数值匹配，复算结果可以按结论给出的小数位数舍入。
 - **`CLAIM_UNSUPPORTED_BY_EVIDENCE` / `CLAIM_ENTAILMENT_NOT_CHECKED`（分域诚实）**：纯引文模式下，引文存在仅证实“引文已找到”（`quotes=verified`），**绝不**把整条自由文本结论判为 `VERIFIED` —— 彻底封堵无关引文与“同数字跨指标偷换”（例如拿“资产负债率不得超过 65.0%”的引文冒充“FY2024 毛利率为 65.0%”）。
 
 ### 干净克隆 1 秒复现合成对抗回归集（0 外网下载 · 0 API Key）

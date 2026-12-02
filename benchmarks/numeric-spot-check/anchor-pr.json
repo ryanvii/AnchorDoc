@@ -1,0 +1,193 @@
+{
+  "locate": {
+    "doc_id": "ab8a5b7314fa",
+    "query": "FY2025 total revenue statement of operations",
+    "hits": [
+      {
+        "p": 2,
+        "label": "2",
+        "section": "Statement of operations",
+        "snippet": "KESTREL SAMPLE CO. / SYNTHETIC ANNUAL FILING\nStatement of operations\nAmounts in millions of USD\nLine item FY2025 FY2024\nTotal revenue 1,420 1,421\nCost of goods sold 880 861\nGross profit 540 560\nTest document 2",
+        "why": [
+          "lexical",
+          "statement_intent"
+        ]
+      },
+      {
+        "p": 3,
+        "label": "3",
+        "section": "Revenue is recognized when control of goods transfers.",
+        "snippet": "KESTREL SAMPLE CO. / SYNTHETIC ANNUAL FILING\nAccounting notes\nRevenue is recognized when control of goods transfers.\nAll figures in the statement of operations are consolidated.\nTest document 3",
+        "why": [
+          "lexical",
+          "continuation"
+        ]
+      },
+      {
+        "p": 1,
+        "label": "1",
+        "section": "Kestrel Sample Co. operates a single reporting segment.",
+        "snippet": "KESTREL SAMPLE CO. / SYNTHETIC ANNUAL FILING\nBusiness overview\nKestrel Sample Co. operates a single reporting segment.\nThis synthetic filing uses a December year end.\nThe statement of operations presents comparative annual figures.\nTest document 1",
+        "why": [
+          "lexical"
+        ]
+      }
+    ],
+    "est_tokens": 320,
+    "truncated": false,
+    "next": null
+  },
+  "claims": [
+    {
+      "verdict": "VERIFIED",
+      "verified": true,
+      "checks": {
+        "quotes": "not_checked",
+        "operands": "verified",
+        "computation": "not_checked",
+        "claim_alignment": "verified"
+      },
+      "verified_scope": [
+        "operands",
+        "claim_alignment"
+      ],
+      "error_codes": [],
+      "warning_codes": [],
+      "diagnostics": [],
+      "claim_text": "FY2025 total revenue was 1,420 million USD.",
+      "quotes": [],
+      "all_quotes_verified": false,
+      "operands": [
+        {
+          "name": "revenue",
+          "value": 1420.0,
+          "row_label": "Total revenue",
+          "period": "FY2025",
+          "unit": "million",
+          "verified": true,
+          "error_code": null,
+          "matched_page": 2,
+          "line_anchor": "p2:L05",
+          "source_line": "Total revenue 1,420 1,421",
+          "source_value": 1420.0,
+          "table_unit": "million"
+        }
+      ],
+      "formula": "",
+      "calc_value": null,
+      "claimed_value": null,
+      "claimed_unit": "",
+      "operands_grounded": true,
+      "ungrounded_operands": [],
+      "grounding_scope": "cited_pages",
+      "grounding_pages": [
+        2
+      ],
+      "citations": [
+        "p.2 (printed 2)"
+      ],
+      "doc_id": "ab8a5b7314fa"
+    },
+    {
+      "verdict": "FAILED",
+      "verified": false,
+      "checks": {
+        "quotes": "not_checked",
+        "operands": "failed",
+        "computation": "not_checked",
+        "claim_alignment": "failed"
+      },
+      "verified_scope": [],
+      "error_codes": [
+        "PERIOD_MISMATCH",
+        "CLAIM_METRIC_MISMATCH"
+      ],
+      "warning_codes": [],
+      "diagnostics": [
+        "[PERIOD_MISMATCH] Period mismatch on p2:L05 (Total revenue 1,420 1,421): claimed 2025=1421.0, but 1421.0 is actually 2024 (while 2025 is 1420).",
+        "[CLAIM_METRIC_MISMATCH] Claim labels result 1421.0 as 'Total revenue', but 'Total revenue' on p2:L05 (Total revenue 1,420 1,421) is 1420.0 for 2025."
+      ],
+      "claim_text": "FY2025 total revenue was 1,421 million USD.",
+      "quotes": [],
+      "all_quotes_verified": false,
+      "operands": [
+        {
+          "name": "revenue",
+          "value": 1421.0,
+          "row_label": "Total revenue",
+          "period": "FY2025",
+          "unit": "million",
+          "verified": false,
+          "error_code": "PERIOD_MISMATCH",
+          "detail": "Period mismatch on p2:L05 (Total revenue 1,420 1,421): claimed 2025=1421.0, but 1421.0 is actually 2024 (while 2025 is 1420).",
+          "matched_page": 2,
+          "line_anchor": "p2:L05",
+          "source_line": "Total revenue 1,420 1,421"
+        }
+      ],
+      "formula": "",
+      "calc_value": null,
+      "claimed_value": null,
+      "claimed_unit": "",
+      "operands_grounded": false,
+      "ungrounded_operands": [],
+      "grounding_scope": "cited_pages",
+      "grounding_pages": [
+        2
+      ],
+      "citations": [
+        "p.2 (printed 2)"
+      ],
+      "doc_id": "ab8a5b7314fa"
+    },
+    {
+      "verdict": "FAILED",
+      "verified": false,
+      "checks": {
+        "quotes": "not_checked",
+        "operands": "failed",
+        "computation": "not_checked",
+        "claim_alignment": "failed"
+      },
+      "verified_scope": [],
+      "error_codes": [
+        "OPERAND_NOT_FOUND",
+        "CLAIM_METRIC_MISMATCH"
+      ],
+      "warning_codes": [],
+      "diagnostics": [
+        "[OPERAND_NOT_FOUND] Operand revenue=1422.0 (FY2025 million) not grounded in pages [2].",
+        "[CLAIM_METRIC_MISMATCH] Claim labels result 1422.0 as 'Total revenue', but 'Total revenue' on p2:L05 (Total revenue 1,420 1,421) is 1420.0 for 2025."
+      ],
+      "claim_text": "FY2025 total revenue was 1,422 million USD.",
+      "quotes": [],
+      "all_quotes_verified": false,
+      "operands": [
+        {
+          "name": "revenue",
+          "value": 1422.0,
+          "row_label": "Total revenue",
+          "period": "FY2025",
+          "unit": "million",
+          "verified": false,
+          "error_code": "OPERAND_NOT_FOUND",
+          "detail": "Operand revenue=1422.0 (FY2025 million) not grounded in pages [2]."
+        }
+      ],
+      "formula": "",
+      "calc_value": null,
+      "claimed_value": null,
+      "claimed_unit": "",
+      "operands_grounded": false,
+      "ungrounded_operands": [],
+      "grounding_scope": "cited_pages",
+      "grounding_pages": [
+        2
+      ],
+      "citations": [
+        "p.2 (printed 2)"
+      ],
+      "doc_id": "ab8a5b7314fa"
+    }
+  ]
+}
