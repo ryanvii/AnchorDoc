@@ -126,7 +126,8 @@ def test_mcp_app_four_tools_and_root_allowlist(tmp_path):
     vf = app.call_tool("doc_verify", {"doc_id": doc_id, "quotes": [{"text": "Net Profit 250 million"}], "formula": "250 * 2"})
     assert vf["all_quotes_verified"] is True
     assert vf["calc_value"] == 500.0
-    assert vf["operands_grounded"] is True
+    assert vf["operands_grounded"] is False  # The page supports 250, not the multiplier.
+    assert vf["ungrounded_operands"] == ["2"]
 
 
 def test_outline_exposes_primary_statements_and_locate_boosts_cash_flows():

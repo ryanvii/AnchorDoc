@@ -15,7 +15,6 @@ import re
 from pathlib import Path
 from typing import Any, Sequence
 
-from .adjudicate.answer_contract import operands_grounded
 from .adjudicate.calc import safe_calc
 from .docbase.pdf_loader import PdfDocument
 from .index.anchor_map import DocumentIndex, _NOTE_RE, _STMT_RE
@@ -493,10 +492,11 @@ class DocContext:
         When ``operands``, ``claimed_value``, ``claimed_unit``, or ``claim_text`` are provided,
         runs full adversarial claim verification (row/period/unit/sign/pp-vs-pct checks).
         """
-        if operands or claimed_value is not None or claimed_unit or claim_text:
-            from .verify import verify_claim as _verify_claim
+        from .verify import verify_claim
 
-            res = _verify_claim(
+        if operands or claimed_value is not None or claimed_unit or claim_text:
+
+            res = verify_claim(
                 self.doc,
                 claim_text=claim_text,
                 quotes=quotes,
@@ -562,15 +562,15 @@ class DocContext:
         else:
             scope_pages, scope_kind = [], "none"
 
-        calc_val = safe_calc(formula) if formula else None
-        if formula:
-            if scope_pages:
-                scope_text = "\n".join(self.doc.page_text(p) for p in scope_pages)
-                op_ok, ungrounded = operands_grounded(formula, scope_text, strict_scale=strict_scale)
-            else:
-                op_ok, ungrounded = False, [formula]
-        else:
-            op_ok, ungrounded = True, []
+        calc_val = None
+        op_ok, ungrounded = True, []
+        if formula and scope_pages:
+            report = verify_claim(self.doc, formula=formula, cited_pages=scope_pages, strict_scale=strict_scale)
+            calc_val = report["calc_value"]
+            op_ok, ungrounded = report["operands_grounded"], report["ungrounded_operands"]
+        elif formula:
+            calc_val = safe_calc(formula)
+            op_ok, ungrounded = False, [formula]
 
         return {
             "doc_id": self.doc_id,

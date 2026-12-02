@@ -48,6 +48,8 @@ Runs both live cases back-to-back on a reproducible **6-page synthetic filing** 
 
 ## Why AnchorDoc?
 
+AnchorDoc and PageIndex both support **vectorless RAG**. The LLM Tree-Index row measures our own 12-page-window implementation. On the same 39 questions, it scored 35.9% end to end and AnchorDoc v0.5 scored 79.5%. A run of the official PageIndex implementation is still needed for a direct product comparison. [Experiment details](benchmarks/LEADERBOARD.md#12-upfront-indexing-cost-vs-pageindex-style-llm-tree-indexing-8-sec-10-ks-1814-pages-39-questions) · [PageIndex](https://github.com/VectifyAI/PageIndex)
+
 | Approach | Indexing Cost (250p PDF) | FinanceBench 150/150 E2E* | Multi-Page Recall (AllGold@5) | MMLongBench-Doc (101q) |
 |---|---:|---:|---:|---|
 | Flat Chunk BM25 | `0.3s` · `0` LLM calls | `33.3%` | `32.0%` | `36.6%` (`0.0%` Chart/Fig) |
@@ -68,7 +70,7 @@ Already using **RAG, PageIndex, or long-context LLMs**? Pass any PDF plus an ext
 - **`CLAIM_METRIC_MISMATCH`**: keeps `computation="verified"` while failing `claim_alignment` when valid `rev - cogs = 480` (Gross Profit) is mislabeled in `claim_text` as another statement row such as `Net Income` (actual `Net Income = 125` on the same page)
 - **`UNIT_SCALE_MISMATCH`**: `in millions` vs `billions` confusion (while passing valid `$1,200M == $1.2B` conversions)
 - **`PP_VS_PCT_CONFUSION`**: AST-aware check distinguishing single relative growth (`(a-b)/b*100` → `%`) from differences of two rates/ratios (`(gp24/rev24*100) - (gp23/rev23*100)` → `pp`)
-- **`FORMULA_OPERAND_UNBOUND`** (anti-laundering): supports symbolic formulas (`rev - cogs`) and rejects **any** unbound variable or numeric literal — including mixed formulas like `rev - 700` where valid `rev=1200, cogs=720` operands were attached
+- **`FORMULA_OPERAND_UNBOUND`** catches unbound symbols and data literals. A supported `cogs` cell alone cannot verify `(550 - cogs) / 550 * 100`. The verifier recognizes the factor 100 in a ratio-to-percent conversion. An explicit rate such as `20%` needs percent evidence. Source operands match at their printed value. A computed result can be rounded to the claimed decimal places.
 - **`CLAIM_UNSUPPORTED_BY_EVIDENCE` / `CLAIM_ENTAILMENT_NOT_CHECKED`** (scoped honesty): in quote-only mode, a verbatim quote confirms the quote itself (`quotes=verified`), **never** the whole free-text claim — blocking both irrelevant quotes and same-number metric swaps (e.g. `"FY2024 Gross Margin is 65.0%"` + `"Debt-to-Asset <= 65.0%"`) from receiving `VERIFIED`
 
 ### Run the Clean-Clone Synthetic Regression Suite in 1 Second (0 Downloads, 0 API Keys)

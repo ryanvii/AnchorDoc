@@ -23,17 +23,13 @@ Verdict Contract (Scoped Honesty):
 from __future__ import annotations
 
 import ast
+import math
 import operator
 import re
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from typing import Any, Sequence
 
-from .adjudicate import safe_calc
-from .adjudicate.answer_contract import (
-    _TRIVIAL_CONSTANTS,
-    _formula_signed_operands,
-    operands_grounded,
-)
 from .docbase import PdfDocument
 from .runtime.text import (
     _norm_ws_punct,
@@ -105,7 +101,7 @@ _BIN_OPS = {
     ast.Div: operator.truediv,
     ast.Pow: operator.pow,
 }
-_UNARY_OPS = {ast.UAdd: operator.pos, ast.USub: operator.neg}
+_UNARY_OPS = (ast.UAdd, ast.USub)
 
 
 def normalize_unit(unit: str | None) -> tuple[str, float] | None:
@@ -146,64 +142,81 @@ def _extract_periods_in_line(line: str) -> list[str]:
     return found
 
 
-def _safe_eval_bound_formula(
-    formula: str,
-    symbol_map: dict[str, float],
-) -> tuple[float | None, list[str], list[tuple[str, float]]]:
-    """Safely evaluate an arithmetic AST expression that may mix bound symbols and numeric literals.
+_PERCENT_LITERAL = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?|\.\d+)\s*%")
+_PERCENT_MARKER = "__printed_percent"
 
-    Returns ``(value, unbound_symbols, numeric_literals)`` where ``numeric_literals`` captures every
-    signed numeric constant in the AST so mixed formulas like ``rev - 700`` cannot smuggle unbound
-    numbers past operand verification. Never uses ``eval()``.
+
+def _evaluate_formula(
+    formula: str, symbols: dict[str, float],
+) -> tuple[float | None, list[str], list[tuple[float, bool]]]:
+    """Evaluate and collect evidence requirements in the same AST traversal.
+
+    A percent literal keeps its printed magnitude for binding. Pure sums and
+    differences of percent literals use percentage points, as in safe_calc.
     """
-    expr = (formula or "").strip()
-    if not expr:
-        return None, [], []
+    missing_symbols: list[str] = []
+    literals: list[tuple[float, bool]] = []
+    expr = formula.strip().translate(str.maketrans("−–—×÷", "---*/")).replace("^", "**")
     expr = re.sub(r"(?<=\d),(?=\d{3}\b)", "", expr)
-    try:
-        tree = ast.parse(expr, mode="eval")
-    except SyntaxError:
+    expr = re.sub(r"[$¥€£](?=\d)", "", expr)
+    if len(expr) > 600 or _PERCENT_MARKER in expr:
         return None, [], []
+    expr = _PERCENT_LITERAL.sub(r"__printed_percent(\1)", expr)
 
-    unbound: list[str] = []
-    literals: list[tuple[str, float]] = []
+    def percent_literal(node: ast.AST) -> bool:
+        return (
+            isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            and node.func.id == _PERCENT_MARKER and len(node.args) == 1 and not node.keywords
+        )
 
-    def _eval(node: ast.AST) -> float:
-        if isinstance(node, ast.Expression):
-            return _eval(node.body)
-        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
-            v = float(node.value)
-            literals.append((str(node.value), v))
-            return v
-        if isinstance(node, ast.Name):
-            if node.id in symbol_map:
-                return float(symbol_map[node.id])
-            if node.id not in unbound:
-                unbound.append(node.id)
-            return 0.0
+    def percent_sum(node: ast.AST) -> bool:
+        if isinstance(node, ast.UnaryOp):
+            return percent_sum(node.operand)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub)):
+            return percent_sum(node.left) and percent_sum(node.right)
+        return percent_literal(node)
+
+    def evaluate(node: ast.AST, sign: int = 1) -> float:
         if isinstance(node, ast.UnaryOp) and type(node.op) in _UNARY_OPS:
-            if isinstance(node.op, ast.USub) and isinstance(node.operand, ast.Constant) and isinstance(node.operand.value, (int, float)) and not isinstance(node.operand.value, bool):
-                v = -float(node.operand.value)
-                literals.append((f"-{node.operand.value}", v))
-                return v
-            return float(_UNARY_OPS[type(node.op)](_eval(node.operand)))
+            return evaluate(node.operand, -sign if isinstance(node.op, ast.USub) else sign)
+        pct = percent_literal(node)
+        number = node.args[0] if pct else node
+        if isinstance(number, ast.Constant) and type(number.value) in (int, float):
+            printed = ast.get_source_segment(expr, number)
+            value = sign * float(number.value)
+            if not math.isfinite(value) or Decimal(printed) != Decimal(str(float(number.value))):
+                raise ValueError("imprecise numeric literal")
+            literals.append((value, pct))
+            return value / 100 if pct and not in_points else value
+        if isinstance(node, ast.Name):
+            if node.id not in symbols:
+                missing_symbols.append(node.id)
+                return 0.0
+            return sign * symbols[node.id]
         if isinstance(node, ast.BinOp) and type(node.op) in _BIN_OPS:
-            left = _eval(node.left)
-            right = _eval(node.right)
-            if isinstance(node.op, ast.Pow) and abs(right) > 10:
-                raise ValueError("Exponent too large")
-            if isinstance(node.op, ast.Div) and right == 0:
-                raise ZeroDivisionError("Division by zero")
-            return float(_BIN_OPS[type(node.op)](left, right))
-        raise ValueError(f"Unsupported AST node: {type(node).__name__}")
+            left = evaluate(node.left)
+            # A ratio explicitly multiplied by 100 is a unit conversion.
+            # A bare 100, a numerator of 100, and arbitrary factors still need evidence.
+            ratio_to_percent = (
+                isinstance(node.op, ast.Mult)
+                and isinstance(node.right, ast.Constant) and node.right.value == 100
+                and isinstance(node.left, ast.BinOp) and isinstance(node.left.op, ast.Div)
+            )
+            right = 100.0 if ratio_to_percent else evaluate(node.right)
+            if isinstance(node.op, ast.Pow) and (abs(right) > 100 or abs(left) > 1e12):
+                raise ValueError("power out of bounds")
+            return sign * float(_BIN_OPS[type(node.op)](left, right))
+        raise ValueError("unsupported expression")
 
     try:
-        val = _eval(tree)
-    except Exception:
-        return None, unbound, literals
-    if unbound:
-        return None, unbound, literals
-    return val, [], literals
+        root = ast.parse(expr, mode="eval").body
+        in_points = percent_sum(root)
+        result = evaluate(root)
+        if math.isfinite(result) and not missing_symbols:
+            return result, [], literals
+    except (SyntaxError, ValueError, ArithmeticError, TypeError, RecursionError):
+        pass
+    return None, missing_symbols, literals
 
 
 # ---------------------------------------------------------------------------
@@ -225,9 +238,9 @@ class ParsedRow:
 def parse_page_rows(page: int, page_text: str) -> list[ParsedRow]:
     """Parse text lines on a page into structured row candidates with active column periods."""
     lines = (page_text or "").splitlines()
-    page_unit = detect_page_unit(page_text)
     active_periods: list[str] = []
-    active_unit = page_unit
+    active_unit = None
+    saw_table_values = False
     rows: list[ParsedRow] = []
 
     for idx, raw in enumerate(lines, start=1):
@@ -235,11 +248,21 @@ def parse_page_rows(page: int, page_text: str) -> list[ParsedRow]:
         if not stripped:
             continue
         lu = detect_page_unit(stripped)
-        if lu:
+        # Unit declarations apply forward within a table. Narrative mentions
+        # and numbered section headings cannot supply units for monetary cells.
+        section = re.match(r"^(?:(?:item|section|chapter|note|page)\s+\d+\b[.:]?|\d+[.)](?=\s|$))", stripped, re.I)
+        if section:
+            saw_table_values = False
+            active_unit = None
+            active_periods = []
+        if lu and (stripped.endswith(")") or re.match(r"^(?:amounts? |figures? |values? |\$ )?in\s|^单位", stripped, re.I)):
             active_unit = lu
+            saw_table_values = False
 
         periods = _extract_periods_in_line(stripped)
-        nums = extract_signed_numbers(stripped)
+        data_line = stripped[section.end():] if section else stripped
+        data_line = re.sub(r"\bFY\s*(?:19|20)\d{2}\b", " ", data_line, flags=re.I)
+        nums = extract_signed_numbers(data_line)
         non_year_nums = [
             v for v, pct, _ in nums
             if not (not pct and 1900 <= v <= 2100 and float(int(v)) == v)
@@ -261,9 +284,23 @@ def parse_page_rows(page: int, page_text: str) -> list[ParsedRow]:
         for v, pct, raw_tok in nums:
             if not pct and 1900 <= v <= 2100 and float(int(v)) == v and str(int(v)) in periods:
                 continue
-            row_vals.append((v, pct, raw_tok))
+            if math.isfinite(v) and Decimal(raw_tok.removesuffix("%")) == Decimal(str(v)):
+                row_vals.append((v, pct, raw_tok))
 
+        if saw_table_values and not row_vals and not lu and not periods:
+            active_unit = None
+            active_periods = []
+            saw_table_values = False
         if row_vals:
+            # A table caption scales subsequent numeric cells. A sentence or
+            # section number on the same page is not itself a scaled cell.
+            table_cell = bool(re.search(r"\d[%)]?\s*$", stripped))
+            row_unit = active_unit if table_cell else None
+            saw_table_values |= bool(row_unit)
+            if len(row_vals) == 1:
+                inline_scale = re.search(r"\d\s*(thousands?|millions?|billions?)\b", data_line, re.I)
+                if inline_scale:
+                    row_unit = normalize_unit(inline_scale[1])
             rows.append(
                 ParsedRow(
                     page=page,
@@ -272,7 +309,7 @@ def parse_page_rows(page: int, page_text: str) -> list[ParsedRow]:
                     label=label_part,
                     values=row_vals,
                     periods=list(active_periods) if active_periods else inline_periods,
-                    table_unit=active_unit,
+                    table_unit=row_unit,
                 )
             )
     return rows
@@ -293,11 +330,25 @@ def _label_matches(claimed_label: str, row_label: str, raw_line: str) -> bool:
     return hits / len(q_toks) >= 0.75
 
 
-def _nums_close(a: float, b: float) -> bool:
-    if abs(a - b) <= 1e-6:
+def _same_number(a: float, b: float) -> bool:
+    return math.isfinite(a) and math.isfinite(b) and a == b
+
+
+def _result_matches(value: float, claimed: float | str) -> bool:
+    """Only a recomputed result may be rounded to the stated decimal places."""
+    try:
+        requested = Decimal(str(claimed).strip().replace(",", "").removesuffix("%"))
+    except InvalidOperation:
+        return False
+    if not requested.is_finite():
+        return False
+    target = float(requested)
+    if not math.isfinite(target) or Decimal(str(target)) != requested:
+        return False
+    if value == target or (not value.is_integer() and abs(value - target) <= math.ulp(value)):
         return True
-    denom = max(abs(a), abs(b), 1.0)
-    return abs(a - b) / denom <= 0.002
+    places = -requested.as_tuple().exponent
+    return places > 0 and round(value, places) == target
 
 
 # ---------------------------------------------------------------------------
@@ -316,8 +367,11 @@ def verify_operand(
     name = str(operand.get("name") or operand.get("row_label") or "operand")
     raw_val = operand.get("value")
     try:
-        val = float(str(raw_val).replace(",", "").replace("%", "").strip())
-    except (TypeError, ValueError):
+        printed = str(raw_val).strip().replace("−", "-").replace(",", "").removesuffix("%")
+        val = float(printed)
+        if not math.isfinite(val) or Decimal(printed) != Decimal(str(val)):
+            raise ValueError("value cannot be represented without changing its digits")
+    except (TypeError, ValueError, InvalidOperation):
         return {
             "name": name,
             "verified": False,
@@ -326,6 +380,8 @@ def verify_operand(
         }
 
     claimed_unit_raw = str(operand.get("unit") or "").strip()
+    if not claimed_unit_raw and str(raw_val).strip().endswith("%"):
+        claimed_unit_raw = "%"
     claimed_unit = normalize_unit(claimed_unit_raw)
     row_label = str(operand.get("row_label") or "").strip()
     period_raw = str(operand.get("period") or "").strip()
@@ -367,20 +423,19 @@ def verify_operand(
     best_diag: tuple[int, str, str, ParsedRow | None] | None = None
     for row in label_rows:
         unit_mismatch = False
-        unit_ratio = 1.0
         if claimed_unit and row.table_unit:
-            cu_name, cu_mult = claimed_unit
-            tu_name, tu_mult = row.table_unit
+            cu_name = claimed_unit[0]
+            tu_name = row.table_unit[0]
             monetary = {"unit", "thousand", "ten_thousand", "million", "hundred_million", "billion"}
             if cu_name in monetary and tu_name in monetary and cu_name != tu_name:
                 unit_mismatch = True
-                unit_ratio = cu_mult / tu_mult
 
         target_vals: list[tuple[float, bool, str]] = row.values
         other_period_vals: list[tuple[str, float]] = []
         if period and row.periods:
             if period in row.periods:
                 period_idx = row.periods.index(period)
+                target_vals = []
                 if period_idx < len(row.values):
                     target_vals = [row.values[period_idx]]
                     for i, (ov, _, _) in enumerate(row.values):
@@ -394,13 +449,12 @@ def verify_operand(
                 target_vals = []
 
         for sv, spct, sraw in target_vals:
-            if claimed_unit and claimed_unit[0] == "percent" and not spct and abs(sv) < 1.0 and _nums_close(sv * 100.0, val):
-                sv_eff = sv * 100.0
-            else:
-                sv_eff = sv
-
-            if _nums_close(sv_eff, val):
-                if unit_mismatch and strict_scale:
+            if claimed_unit and ((claimed_unit[0] == "percent") != spct):
+                continue
+            if strict_scale and claimed_unit and claimed_unit[1] != 1 and not row.table_unit:
+                continue
+            if _same_number(sv, val):
+                if unit_mismatch:
                     cand = (
                         95,
                         "UNIT_SCALE_MISMATCH",
@@ -415,7 +469,7 @@ def verify_operand(
                     "value": val,
                     "row_label": row_label or row.label,
                     "period": period_raw,
-                    "unit": claimed_unit_raw or (row.table_unit[0] if row.table_unit else ""),
+                    "unit": claimed_unit_raw or ("%" if spct else row.table_unit[0] if row.table_unit else ""),
                     "verified": True,
                     "error_code": None,
                     "matched_page": row.page,
@@ -425,7 +479,7 @@ def verify_operand(
                     "table_unit": row.table_unit[0] if row.table_unit else None,
                 }
 
-            if val != 0 and _nums_close(sv_eff, -val):
+            if val != 0 and _same_number(sv, -val):
                 cand = (
                     100,
                     "SIGN_FLIP",
@@ -437,7 +491,7 @@ def verify_operand(
 
             if sv != 0 and strict_scale:
                 for factor in (1e3, 1e-3, 1e6, 1e-6):
-                    if _nums_close(sv * factor, val):
+                    if _same_number(sv * factor, val):
                         cand = (
                             90,
                             "UNIT_SCALE_MISMATCH",
@@ -447,7 +501,10 @@ def verify_operand(
                         if best_diag is None or cand[0] > best_diag[0]:
                             best_diag = cand
 
-            if unit_mismatch and _nums_close(sv, val * unit_ratio):
+            if unit_mismatch and (
+                Decimal(str(sv)) * Decimal(str(row.table_unit[1]))
+                == Decimal(str(val)) * Decimal(str(claimed_unit[1]))
+            ):
                 return {
                     "name": name,
                     "value": val,
@@ -465,7 +522,7 @@ def verify_operand(
                 }
 
         for other_p, ov in other_period_vals:
-            if _nums_close(ov, val):
+            if _same_number(ov, val):
                 target_desc = target_vals[0][2] if target_vals else "N/A"
                 cand = (
                     98,
@@ -494,7 +551,7 @@ def verify_operand(
 
     for row in all_rows:
         for sv, _, _ in row.values:
-            if _nums_close(sv, val):
+            if row_label and not _label_matches(row_label, row.label, row.raw_line) and _same_number(sv, val):
                 return {
                     "name": name,
                     "value": val,
@@ -720,7 +777,7 @@ def _check_claim_metric_conflict(
             ):
                 cmp_val = target_val * (cu[1] / row.table_unit[1])
 
-            if any(_nums_close(cmp_val, av) for av, _, _ in actual_entries):
+            if any(_same_number(cmp_val, av) for av, _, _ in actual_entries):
                 return None  # Explicitly corroborated by the named table row!
 
             actual_val = actual_entries[0][0]
@@ -865,84 +922,48 @@ def verify_claim(
     calc_val: float | None = None
     formula_ops_ok = True
     ungrounded_ops: list[str] = []
-    has_symbolic_vars = bool(formula and re.search(r"[A-Za-z_]\w*", formula))
-
     if formula:
-        if has_symbolic_vars:
-            calc_val, unbound_syms, ast_literals = _safe_eval_bound_formula(formula, verified_op_symbols)
-            if unbound_syms:
-                formula_ops_ok = False
-                ungrounded_ops.extend(unbound_syms)
-                _add_err(
-                    "FORMULA_OPERAND_UNBOUND",
-                    f"Formula {formula!r} references unbound symbol(s) {unbound_syms} not present in verified operands {sorted(verified_op_symbols)}.",
-                )
-            elif calc_val is None:
-                _add_err("INVALID_FORMULA", f"Cannot evaluate symbolic formula {formula!r} via Python AST.")
+        calc_val, missing_symbols, literals = _evaluate_formula(formula, verified_op_symbols)
+        if missing_symbols:
+            ungrounded_ops.extend(missing_symbols)
+            _add_err("FORMULA_OPERAND_UNBOUND", f"Unbound formula symbols: {missing_symbols}.")
+        elif calc_val is None:
+            _add_err("INVALID_FORMULA", f"Cannot evaluate formula {formula!r}.")
 
-            # ALSO check every non-trivial numeric literal inside a mixed formula (e.g., `rev - 700`)!
-            if ast_literals:
-                unbound_lits: list[str] = []
-                for raw_lit, lv in ast_literals:
-                    if abs(lv) in _TRIVIAL_CONSTANTS:
-                        continue
-                    if not any(_nums_close(lv, bv) for bv in verified_op_values):
-                        unbound_lits.append(raw_lit)
-                if unbound_lits:
-                    formula_ops_ok = False
-                    ungrounded_ops.extend(unbound_lits)
-                    _add_err(
-                        "FORMULA_OPERAND_UNBOUND",
-                        f"Mixed formula {formula!r} uses unbound numeric literal(s) {unbound_lits} not bound to any verified operand ({verified_op_values}).",
-                    )
+        # Preserve printed percent units when matching explicitly marked literals.
+        if operand_results:
+            available = {
+                (r["value"], normalize_unit(r["unit"]) == ("percent", 1.0))
+                for r in operand_results if r["verified"]
+            }
         else:
-            calc_val = safe_calc(formula)
-            if calc_val is None:
-                _add_err("INVALID_FORMULA", f"Cannot evaluate arithmetic formula {formula!r} via Python AST.")
+            available = set()
+            for page in scope_pages or range(1, doc.num_pages + 1):
+                for row in parse_page_rows(page, doc.page_text(page)):
+                    for value, pct, _ in row.values:
+                        available.add((value, pct))
+                        if not strict_scale and row.table_unit and not pct:
+                            available.add((value * row.table_unit[1], False))
+        points_result = normalize_unit(claimed_unit) in (("percent", 1.0), ("pp", 1.0))
+        for value, pct in literals:
+            if (value, pct) in available or (points_result and not pct and (value, True) in available):
+                continue
+            literal = f"{value:g}" + ("%" if pct else "")
+            if literal not in ungrounded_ops:
+                ungrounded_ops.append(literal)
+                code = "FORMULA_OPERAND_UNBOUND" if operand_results else "OPERAND_NOT_FOUND"
+                if not operand_results and (-value, pct) in available:
+                    code = "SIGN_FLIP"
+                _add_err(code, f"Literal {literal} has no matching source operand.")
+        formula_ops_ok = calc_val is not None and not ungrounded_ops
 
-            # ALWAYS check every numeric operand in formula!
-            if operand_results:
-                for raw_op, ov in _formula_signed_operands(formula):
-                    if abs(ov) in _TRIVIAL_CONSTANTS:
-                        continue
-                    if not any(_nums_close(ov, bv) for bv in verified_op_values):
-                        formula_ops_ok = False
-                        ungrounded_ops.append(raw_op)
-                if ungrounded_ops:
-                    _add_err(
-                        "FORMULA_OPERAND_UNBOUND",
-                        f"Formula {formula!r} uses operand(s) {ungrounded_ops} that do NOT match any verified bound operand ({verified_op_values}).",
-                    )
-            else:
-                check_pages = scope_pages or list(range(1, doc.num_pages + 1))
-                scope_text = "\n".join(doc.page_text(p) for p in check_pages)
-                formula_ops_ok, ungrounded_ops = operands_grounded(
-                    formula, scope_text, strict_scale=strict_scale
-                )
-                if not formula_ops_ok:
-                    signed_src = [v for v, _, _ in extract_signed_numbers(scope_text)]
-                    for raw_op in ungrounded_ops:
-                        try:
-                            ov = float(raw_op)
-                        except ValueError:
-                            continue
-                        if ov != 0 and any(_nums_close(sv, -ov) for sv in signed_src):
-                            _add_err("SIGN_FLIP", f"Formula operand {raw_op} appears in source ONLY with opposite sign.")
-                        else:
-                            _add_err("OPERAND_NOT_FOUND", f"Formula operand {raw_op} not grounded in scope pages {check_pages}.")
-
-        if claimed_value is not None and calc_val is not None:
+        if claimed_value is not None and calc_val is not None and not _result_matches(calc_val, claimed_value):
             try:
-                cv = float(str(claimed_value).replace(",", "").replace("%", "").strip())
-            except (TypeError, ValueError):
-                cv = None
-            if cv is not None:
-                if cv != 0 and _nums_close(calc_val, -cv):
-                    _add_err("SIGN_FLIP", f"Formula {formula!r} evaluates to {calc_val}, opposite sign of claimed {cv}.")
-                elif not _nums_close(calc_val, cv):
-                    cu = normalize_unit(claimed_unit)
-                    if not (cu and cu[0] == "percent" and _nums_close(calc_val * 100.0, cv)):
-                        _add_err("FORMULA_MISMATCH", f"Formula {formula!r} evaluates to {calc_val}, but claimed value is {cv}.")
+                opposite = -float(str(claimed_value).strip().replace(",", "").removesuffix("%"))
+            except ValueError:
+                opposite = None
+            code = "SIGN_FLIP" if opposite == calc_val and calc_val != 0 else "FORMULA_MISMATCH"
+            _add_err(code, f"Formula {formula!r} evaluates to {calc_val}, but claimed value is {claimed_value}.")
 
     # 4. Percentage-point (pp) vs relative percent (%) confusion check
     pp_err = _detect_pp_vs_pct_confusion(formula, claimed_unit, claim_text, operands)
@@ -1026,7 +1047,7 @@ def verify_claim(
                                 quote_nums.append(qv)
                     unsubstantiated = [
                         cn for cn in claim_nums
-                        if not any(_nums_close(cn, qn) for qn in quote_nums)
+                        if not any(_same_number(cn, qn) for qn in quote_nums)
                     ]
                     if unsubstantiated:
                         _add_warn(
@@ -1048,9 +1069,8 @@ def verify_claim(
                 substantiated_nums: list[float] = list(verified_op_values)
                 if calc_val is not None and not error_codes:
                     substantiated_nums.append(calc_val)
-                    cu = normalize_unit(claimed_unit)
-                    if cu and cu[0] == "percent" and abs(calc_val) < 1.0:
-                        substantiated_nums.append(calc_val * 100.0)
+                    if claimed_value is not None and _result_matches(calc_val, claimed_value):
+                        substantiated_nums.append(float(str(claimed_value).strip().replace(",", "").removesuffix("%")))
                 for qr in quote_results:
                     if qr["verified"]:
                         for qv, _, _ in extract_signed_numbers(qr["text"]):
@@ -1058,7 +1078,7 @@ def verify_claim(
 
                 unsubstantiated = [
                     cn for cn in claim_nums
-                    if not any(_nums_close(cn, sn) for sn in substantiated_nums)
+                    if not any(_same_number(cn, sn) for sn in substantiated_nums)
                 ]
                 if unsubstantiated:
                     claim_alignment_status = "unverified"
