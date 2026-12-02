@@ -48,7 +48,7 @@ Runs both live cases back-to-back on a reproducible **6-page synthetic filing** 
 
 ## Why AnchorDoc?
 
-AnchorDoc and PageIndex both support **vectorless RAG**. The LLM Tree-Index row measures our own 12-page-window implementation. On the same 39 questions, it scored 35.9% end to end and AnchorDoc v0.5 scored 79.5%. A run of the official PageIndex implementation is still needed for a direct product comparison. [Experiment details](benchmarks/LEADERBOARD.md#12-upfront-indexing-cost-vs-pageindex-style-llm-tree-indexing-8-sec-10-ks-1814-pages-39-questions) · [PageIndex](https://github.com/VectifyAI/PageIndex)
+AnchorDoc and PageIndex both support **vectorless RAG**. The LLM Tree-Index row measures our own 12-page-window implementation. On the same 39 questions, it scored 35.9% end to end and AnchorDoc v0.5 scored 79.5%. In a separate three-claim check on one synthetic PDF, the official PageIndex SDK and the updated AnchorDoc verifier both identified a figure copied from the wrong year. [Inputs and results](benchmarks/LEADERBOARD.md#numeric-claim-check-with-the-official-pageindex-sdk). [Experiment details](benchmarks/LEADERBOARD.md#12-upfront-indexing-cost-vs-pageindex-style-llm-tree-indexing-8-sec-10-ks-1814-pages-39-questions) · [PageIndex](https://github.com/VectifyAI/PageIndex)
 
 | Approach | Indexing Cost (250p PDF) | FinanceBench 150/150 E2E* | Multi-Page Recall (AllGold@5) | MMLongBench-Doc (101q) |
 |---|---:|---:|---:|---|

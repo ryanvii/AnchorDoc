@@ -48,7 +48,7 @@ python3 examples/quickstart_verify.py
 
 ## 核心对比（统一底座 `deepseek-v4-flash`, `temperature=0`, Apache-2.0 `pypdfium2`）
 
-AnchorDoc 和 PageIndex 都支持 **无向量检索（vectorless RAG）**。下表的 LLM 预建树是本项目自建的 12 页窗口基线。在相同的 39 道题上，这个基线的端到端准确率为 35.9%，AnchorDoc v0.5 为 79.5%。与官方 PageIndex 的直接比较仍需单独实测。[实验明细](benchmarks/LEADERBOARD.md#12-upfront-indexing-cost-vs-pageindex-style-llm-tree-indexing-8-sec-10-ks-1814-pages-39-questions) · [PageIndex](https://github.com/VectifyAI/PageIndex)
+AnchorDoc 和 PageIndex 都支持 **无向量检索（vectorless RAG）**。下表的 LLM 预建树是本项目自建的 12 页窗口基线。在相同的 39 道题上，这个基线的端到端准确率为 35.9%，AnchorDoc v0.5 为 79.5%。我们另用同一份模拟财报核对了三条结论：官方 PageIndex SDK 和修复后的 AnchorDoc 都识别出了抄错年份的数字。[样本与原始结果](benchmarks/LEADERBOARD.md#numeric-claim-check-with-the-official-pageindex-sdk)。[实验明细](benchmarks/LEADERBOARD.md#12-upfront-indexing-cost-vs-pageindex-style-llm-tree-indexing-8-sec-10-ks-1814-pages-39-questions) · [PageIndex](https://github.com/VectifyAI/PageIndex)
 
 | 方案 | 建索引成本（250 页 PDF） | FinanceBench 全量 150 题 E2E | 多页证据找全 (AllGold@5) | MMLongBench-Doc (101 题) |
 |---|---:|---:|---:|---|

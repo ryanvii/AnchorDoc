@@ -42,6 +42,18 @@ All evaluations below use the **exact same base model (`deepseek-v4-flash`, `tem
 
 *\*`LLM-Tree-Index` is a faithful open-source implementation of PageIndex-style upfront LLM hierarchical tree indexing (12-page windows) + single-shot tree reasoning search on the exact same `deepseek-v4-flash` model, measuring apples-to-apples indexing overhead vs Zero-LLM AnchorMap (not VectifyAI's commercial GPT-4o cloud service).*
 
+### Numeric claim check with the official PageIndex SDK
+
+Page 2 of the three-page synthetic filing prints FY2025 total revenue of **1,420** beside FY2024 total revenue of **1,421**, in millions of USD. Each system checked three claims about FY2025 against this file. [Sample PDF](numeric-spot-check/filing.pdf)
+
+| Claimed FY2025 revenue | AnchorDoc before the fix (`f86fd4e`) | AnchorDoc after the fix (`42f8bc8`) | PageIndex SDK 0.8.3 + Qwen3 4B Instruct |
+|---|---|---|---|
+| 1,420 | Verified | Verified at page 2, line 5 | Supported, citing page 2 |
+| 1,421 | Verified in error | Failed with `PERIOD_MISMATCH`. The value belongs to FY2024. | Contradicted, identifying FY2024 as the source |
+| 1,422 | Verified in error | Failed with `OPERAND_NOT_FOUND` | Contradicted, citing the printed FY2025 value |
+
+Both AnchorDoc revisions ranked page 2 first for the same query. The verifier received the top-ranked page and a structured operand specifying the row, year, unit and claimed value. PageIndex indexed the same PDF locally and received a natural-language claim asking for the page, row and values under each year. Each question started a fresh chat. PageIndex returned the same verdicts on a second pass in reverse order. Its two passes cover three distinct claims. This spot check measures adjacent-column and unsupported-value errors on one table. [Original AnchorDoc output](numeric-spot-check/anchor-old.json) · [Updated AnchorDoc output](numeric-spot-check/anchor-pr.json) · [PageIndex prompts, configuration and answers](numeric-spot-check/pageindex.json)
+
 ### 1.3 Full 150-Question Ablation Study
 
 | Configuration | Hit@1 | Hit@3 | Hit@5 | **AllGold@5** | MRR@10 | Avg Calls / Prompt Tokens |
