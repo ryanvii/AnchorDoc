@@ -8,7 +8,7 @@
 [![CI](https://github.com/ryanvii/AnchorDoc/actions/workflows/ci.yml/badge.svg)](https://github.com/ryanvii/AnchorDoc/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/anchordoc.svg)](https://pypi.org/project/anchordoc/)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776ab.svg)](pyproject.toml)
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24453581.svg)](https://doi.org/10.5281/zenodo.24453581)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24453580.svg)](https://doi.org/10.5281/zenodo.24453580)
 [![合成回归](https://img.shields.io/badge/合成回归%2033题-22%2F22%20拦截%20%7C%200%2F11%20误拦-059669.svg)](#独立复算与对抗核验拿任意外部-ai-结论来验v093零-api-key)
 [![FinanceBench](https://img.shields.io/badge/FinanceBench%20150%2F150-85.3%25%20E2E%20%7C%2096%25%20数值表-16a34a.svg)](benchmarks/LEADERBOARD.md)
 [![MMLongBench](https://img.shields.io/badge/MMLongBench--Doc-68.3%25%20E2E%20%7C%2054.5%25%20图表-2563eb.svg)](benchmarks/LEADERBOARD.md)
@@ -189,22 +189,22 @@ anchordoc audit submission.pdf --checklist examples/sample_checklist.json --html
 
 > *系统如何知道自己当前拿到的上下文已经足够回答问题？又在什么时候必须多读一页（例如去年的对照表、定义调整口径的附注、或未展开的扫描附件），从而修正最初看似合理的草稿答案？*
 
-- **当前版本（`v0.9.3`）**：已完成零 LLM 结构锚点图、续表自动扩展、条件缺口追问（`B42`）、零 LLM 跨页附注引用缺口检测（`detect_unresolved_references`）、三值视觉门禁（`stated | derivable | absent`）以及单元格级确定性核验（`VERIFIED | PARTIALLY_VERIFIED | FAILED | UNVERIFIED`）。
+- **当前版本（`v0.9.4`）**：已完成零 LLM 结构锚点图、续表自动扩展、条件缺口追问（`B42`）、零 LLM 跨页附注引用缺口检测（`detect_unresolved_references`）、三值视觉门禁（`stated | derivable | absent`）以及单元格级确定性核验（`VERIFIED | PARTIALLY_VERIFIED | FAILED | UNVERIFIED`）。
 - **下一阶段（`v1.0`）**：把跨页附注引用、缺对比期与口径缺口检测全面接入通用检索主循环与 MCP 工具链，在任意 100–600 页真实长文档上实现端到端“拿不全就继续找，找全了再给可核对结论”的闭环阅读。
 
 ---
 
 ## 开源协议与引用
 
-本项目采用商业友好的 **Apache-2.0** 协议（主包零 AGPL 强依赖）。如果本项目对你的研究或工程有帮助，欢迎通过 [CITATION.cff](CITATION.cff) 或 Zenodo DOI（`10.5281/zenodo.24453581`）引用：
+本项目采用商业友好的 **Apache-2.0** 协议（主包零 AGPL 强依赖）。如果本项目对你的研究或工程有帮助，欢迎通过 [CITATION.cff](CITATION.cff) 或 Zenodo DOI（`10.5281/zenodo.24453580`）引用：
 
 ```bibtex
 @software{wu2026anchordoc,
   author  = {Wu, HuiYang},
   title   = {AnchorDoc: Zero-Index-Cost Long-Document Context Engineering with Falsifiable Evidence Chains},
   year    = {2026},
-  version = {0.9.3},
-  doi     = {10.5281/zenodo.24453581},
+  version = {0.9.4},
+  doi     = {10.5281/zenodo.24453580},
   url     = {https://github.com/ryanvii/AnchorDoc},
   license = {Apache-2.0}
 }

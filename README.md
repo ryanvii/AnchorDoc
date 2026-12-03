@@ -8,7 +8,7 @@
 [![CI](https://github.com/ryanvii/AnchorDoc/actions/workflows/ci.yml/badge.svg)](https://github.com/ryanvii/AnchorDoc/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/anchordoc.svg)](https://pypi.org/project/anchordoc/)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776ab.svg)](pyproject.toml)
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24453581.svg)](https://doi.org/10.5281/zenodo.24453581)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24453580.svg)](https://doi.org/10.5281/zenodo.24453580)
 [![Synthetic Regression](https://img.shields.io/badge/Synthetic%20Regression%2033q-22%2F22%20Blocked%20%7C%200%2F11%20False--Alarm-059669.svg)](#independent-claim-verification-verify-any-ai-answer-v093)
 [![FinanceBench](https://img.shields.io/badge/FinanceBench%20150%2F150-85.3%25%20E2E%20%7C%2096%25%20Metrics-16a34a.svg)](benchmarks/LEADERBOARD.md)
 [![MMLongBench](https://img.shields.io/badge/MMLongBench--Doc-68.3%25%20E2E%20%7C%2054.5%25%20Charts-2563eb.svg)](benchmarks/LEADERBOARD.md)
@@ -232,7 +232,7 @@ Beyond zero-index retrieval and deterministic claim verification, AnchorDoc's lo
 
 > *How does a long-document system know when the context it retrieved is truly sufficient to answer — and when it must read one more page before committing?*
 
-- **Current (`v0.9.3`)**: Zero-LLM AnchorMap, continuation-table expansion, conditional gap-followup (`B42`), zero-LLM cross-reference gap detection (`detect_unresolved_references`), tri-state visual gate (`stated | derivable | absent`), and cell-bound verification (`VERIFIED | PARTIALLY_VERIFIED | FAILED | UNVERIFIED`).
+- **Current (`v0.9.4`)**: Zero-LLM AnchorMap, continuation-table expansion, conditional gap-followup (`B42`), zero-LLM cross-reference gap detection (`detect_unresolved_references`), tri-state visual gate (`stated | derivable | absent`), and cell-bound verification (`VERIFIED | PARTIALLY_VERIFIED | FAILED | UNVERIFIED`).
 - **Next (`v1.0`)**: Closed-loop **sufficiency-driven reading** across arbitrary 100–600 page filings — unifying cross-reference gaps, missing comparative periods, and undefined adjusted-metric footnotes directly inside the core retriever + MCP tool loop.
 
 ---
@@ -246,8 +246,8 @@ If you use AnchorDoc or its reproducible benchmarks in your work, please cite vi
   author  = {Wu, HuiYang},
   title   = {AnchorDoc: Zero-Index-Cost Long-Document Context Engineering with Falsifiable Evidence Chains},
   year    = {2026},
-  version = {0.9.3},
-  doi     = {10.5281/zenodo.24453581},
+  version = {0.9.4},
+  doi     = {10.5281/zenodo.24453580},
   url     = {https://github.com/ryanvii/AnchorDoc},
   license = {Apache-2.0}
 }

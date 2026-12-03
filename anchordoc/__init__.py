@@ -11,7 +11,7 @@ from .store import BundleStore, load_document
 from .types import AuditVerdict, ExtractedRequirement, PageCard, RetrievalTrace, SourceLine, SpanCard
 from .verify import detect_unresolved_references, parse_page_rows, verify_claim, verify_operand
 
-__version__ = "0.9.3"
+__version__ = "0.9.4"
 
 __all__ = [
     "__version__",
