@@ -24,6 +24,25 @@
 
 **AnchorDoc** 让 AI Agent 按问题读长文档，找到回答所需的证据。它利用目录、页码和表格定位相关内容，在证据不足时继续查找，并让答案里的引文和计算可以回到原文核对。
 
+### 页码引对了，年份却抄错了
+
+AI 回答：“FY2025 营收为 **1,421 百万美元**”，并引用了第 2 页。打开[样本财报 PDF](benchmarks/numeric-spot-check/filing.pdf#page=2)，这一页确实有营收这一行，也确实有这个数字：
+
+| 单位：百万美元 | FY2025 | FY2024 |
+| --- | ---: | ---: |
+| Total revenue（总营收） | 1,420 | 1,421 |
+
+安装 AnchorDoc 0.9.4 后，在仓库根目录运行：
+
+```bash
+anchordoc verify-claim benchmarks/numeric-spot-check/filing.pdf \
+  --operands-json '[{"name":"revenue","row_label":"Total revenue","period":"FY2025","value":1421,"unit":"million","page":2}]'
+```
+
+报告返回 `FAILED` 和 `PERIOD_MISMATCH`，定位到第 2 页第 5 行（`p2:L05`，退出码为 2）。答案抄的是 FY2024 那一列。把命令里的 `1421` 改成 `1420`，FY2025 的这项取数就会通过。这个例子使用合成财报，无需 API Key。
+
+### 沿着附注跨页核对毛利率
+
 > **AnchorDoc 最核心的一幕：** 假设你问 *“剔除一次性重组费用后，FY2024 毛利率相对 FY2023 是否扩张？”* 第一轮读完综述（第 1 页）和利润表（第 2 页），报表毛利率从 `36.0%` 升至 `40.0%`（**`+4.0 pp`，表面看是“扩张”**）。但 AnchorDoc 的证据充分性检查发现：利润表与正文指向未读附注 **`See Note 7`**，还缺“多少重组费用计入了营业成本（COGS）”的归属口径，于是自动发起第二轮补查命中 **第 6 页（`Note 7`）**，跨第 2 页与第 6 页单元格重算调整后毛利率（`46.0% → 41.0%`），**多读一页直接把答案反转成“否（收缩 `-5.0 pp`）”**；如果把 `Note 7` 从 PDF 里抽掉，系统则诚实输出 `PARTIALLY_VERIFIED`（确认报表毛利率上升 `+4.0 pp`，调整后口径因缺附注 `INSUFFICIENT_EVIDENCE`，绝不编造）。
 
 ### 10 秒亲手跑通这一幕（干净克隆 · 0 外网下载 · 0 API Key）

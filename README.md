@@ -24,6 +24,25 @@
 
 **AnchorDoc** lets AI agents read long documents on demand to find the exact evidence needed to answer a question. It uses document structure, printed page numbers, and tables to locate relevant passages, keeps digging when evidence is insufficient, and lets every quote and calculation be traced back to the source page.
 
+### Right page, wrong year
+
+An AI answer says “FY2025 revenue was **$1,421 million**” and cites page 2. Open the [sample filing (PDF)](benchmarks/numeric-spot-check/filing.pdf#page=2) and both the row and the number are there:
+
+| USD in millions | FY2025 | FY2024 |
+| --- | ---: | ---: |
+| Total revenue | 1,420 | 1,421 |
+
+With AnchorDoc 0.9.4 installed, run this from the repository root:
+
+```bash
+anchordoc verify-claim benchmarks/numeric-spot-check/filing.pdf \
+  --operands-json '[{"name":"revenue","row_label":"Total revenue","period":"FY2025","value":1421,"unit":"million","page":2}]'
+```
+
+The report returns `FAILED` with `PERIOD_MISMATCH` at `p2:L05` (exit code 2). The answer copied the FY2024 cell. Change `1421` to `1420` and the FY2025 operand passes. This example uses a synthetic filing and runs without an API key.
+
+### Following a footnote across pages
+
 > **The moment AnchorDoc is built for:** Ask *"Did FY2024 Gross Margin expand vs FY2023 after excluding one-time restructuring charges?"* On Round 1, reading the MD&A (Page 1) and Income Statement (Page 2) shows Reported GAAP Gross Margin rose from `36.0%` to `40.0%` (**`+4.0 pp` — looks like YES**). Instead of stopping there, AnchorDoc's Sufficiency Gate detects an unresolved cross-reference (`See Note 7`) needed to know how much restructuring was booked inside Cost of Goods Sold, issues a targeted Round-2 read of **Page 6 (`Note 7`)**, recomputes Adjusted Gross Margin across Page 2 + Page 6 cells (`46.0% → 41.0%`), and **flips the answer to NO (`-5.0 pp` contraction)** — or, if `Note 7` is removed from the PDF, explicitly returns `PARTIALLY_VERIFIED` (`GAAP +4.0 pp verified; adjusted margin has INSUFFICIENT_EVIDENCE`).
 
 ### Try That Exact Moment in 10 Seconds (Clean Clone, 0 Downloads, 0 API Keys)
