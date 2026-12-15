@@ -10,20 +10,22 @@ The local FinanceBench distribution contained 150 questions, 84 PDFs and 12,013 
 |---|---:|---:|---:|---:|
 | Page BM25 | 62/150 | 15/150 | 15/150 | 0/35 |
 | BGE small English v1.5, one vector per page | 122/150 | 52/150 | 42/150 | 3/35 |
-| Page BM25 + page cards | 51/150 | 18/150 | 14/150 | 0/35 |
+| Page BM25 + page cards | 53/150 | 20/150 | 16/150 | 0/35 |
 | Page BM25 + ID bonus | 136/150 | 49/150 | 41/150 | 1/35 |
-| Page BM25 + page cards + ID bonus (`collection`) | 134/150 | 53/150 | 39/150 | 2/35 |
-| Filing and statement routing (`auto`) | 141/150 | 99/150 | 97/150 | 28/35 |
+| Page BM25 + page cards + ID bonus (`collection`) | 134/150 | 55/150 | 41/150 | 2/35 |
+| Filing and statement routing (`auto`) | 141/150 | 100/150 | 98/150 | 28/35 |
+
+With embedded PDF bookmarks enabled, auto covered all gold pages on 98 questions, up from 97 at `51ff847`. It recovered the missing page for question 00606 and retained all previous complete hits. The multi-page count stayed at 28/35. The BGE baseline is unchanged and was not rerun.
 
 The ID bonus rewards a document identifier fragment matching a query phrase and years occurring in the question. The cards include headings, structural cues and the document ID as a section root. Auto uses the same lexical scores, prioritizes named filings using issuer and period cues, and looks for complementary income, balance sheet and cash flow pages. A continuation with the same heading can occupy another slot. No gold document ID enters the search.
 
-**Development set.** We examined failures on these same questions when designing the routing rules. Filename conventions and English statement layouts strongly affect this result. The gain is an in-sample observation. Test on other issuers and differently named files before relying on these counts. The collection and auto runs agreed on 36 complete recoveries. Auto recovered 61 additional questions and lost three. The table below lists all three regressions, with physical pages from the correct document only.
+**Development set.** We examined failures on these same questions when designing the routing rules. Filename conventions and English statement layouts strongly affect this result. The gain is an in-sample observation. Test on other issuers and differently named files before relying on these counts. The collection and auto runs agreed on 38 complete recoveries. Auto recovered 60 additional questions and lost three. The table below lists all three regressions, with physical pages from the correct document only.
 
 | Question ID suffix | File | Required | Returned from that file |
 |---|---|---:|---|
 | 01930 | AMCOR_2023Q4_EARNINGS | 10 | 3 |
 | 00724 | Pfizer_2023Q2_10Q | 38 | 8, 49, 37, 13, 46 |
-| 00606 | ULTABEAUTY_2023Q4_EARNINGS | 2 | 1 |
+| 00299 | JPMORGAN_2021Q1_10Q | 19 | 79, 160, 18, 28, 170 |
 
 This is a retrieval-only extension of FinanceBench. Earlier single-filing tests were given the target PDF. Here the candidate pool is the entire collection. We did not run the subsequent model reader, evaluate generated answers or measure a production workload.
 

@@ -31,6 +31,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Sequence
 
 from .docbase import PdfDocument
+from .periods import period_coverage as period_coverage
 from .runtime.text import (
     _norm_ws_punct,
     extract_signed_numbers,

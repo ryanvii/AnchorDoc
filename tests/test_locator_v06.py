@@ -311,3 +311,72 @@ def test_render_page_tiles_count_and_overlap(tmp_path):
     w, h = Image.open(io.BytesIO(base64.b64decode(tiles[0]))).size
     assert 200 < w < 260 and 150 < h < 200  # half page + 10% overlap
     assert doc.page_labels == []  # no /PageLabels tree -> empty list
+
+
+def test_long_spans_are_sampled_across_the_requested_window():
+    from anchordoc import DocContext
+
+    doc = PdfDocument.from_pages(["ordinary text"] * 300)
+    ctx = DocContext.from_document(doc)
+    for query in ("详见第 21-260 页", "第21页至第260页", "pages 21 through 260", "pp. 21–260"):
+        assert ctx.index.resolve_page_refs(query, 1) == [21]
+        assert ctx.index.resolve_page_refs(query, 2) == [21, 260]
+        assert ctx.index.resolve_page_refs(query, 3) == [21, 141, 260]
+        hits = ctx.locate(query, k=3, page_range=[100, 200])["hits"]
+        assert [h["p"] for h in hits] == [100, 150, 200]
+        trace = ctx.retriever.retrieve(query, top_k=5, route="navigate")
+        assert trace.pages == [21, 81, 141, 200, 260]
+    assert ctx.index.resolve_page_refs("pages 21 and 24") == [21, 24]
+    assert ctx.index.resolve_page_refs("pages 21-24") == [21, 22, 23, 24]
+    assert ctx.index.resolve_page_refs("see page 1 and pages 10-20", 3) == [1, 10, 20]
+    assert ctx.index.resolve_page_refs("pages 240-900", 3) == [240, 270, 300]
+
+
+def test_navigator_proposed_long_range_keeps_both_ends():
+    doc = PdfDocument.from_pages([FILLER] * 300)
+    llm = FakeLLM({"anchordoc_nav": {"ranges": [[21, 260]]}})
+    trace = AnchorRetriever(doc, llm=llm).retrieve("revenue", route="navigate", use_gap_followup=False)
+    pages = trace.layers["anchor_range_pool"]
+    assert len(pages) == 21 and pages[::10] == [21, 141, 260]
+
+
+def test_outline_preserves_shallow_bookmarks_and_spreads_ties():
+    from anchordoc import DocContext
+
+    doc = PdfDocument.from_pages([""] * 500)
+    doc.toc_bookmarks = [(1, "Opening", 1), (2, "First", 2)]
+    doc.toc_bookmarks.extend((5, "Detail", p) for p in range(3, 300))
+    doc.toc_bookmarks.extend([(2, "Middle", 300), (1, "Closing", 450), (2, "Last", 500)])
+    ctx = DocContext.from_document(doc)
+    outline = ctx.outline(max_items=4)
+    assert [it["p"] for it in outline["items"]] == [1, 2, 450, 500]
+    assert outline["truncated"] and outline["next"]["page_range"] == [3, 449]
+    assert outline["est_tokens"] <= 1500
+    assert "Last" in ctx.index.build_structural_outline(4)
+    assert "Detail" not in ctx.index.build_structural_outline(4)
+    large = ctx.outline(max_items=120)
+    assert large["est_tokens"] <= 1500 and large["items"][-1]["p"] == 500
+    assert {p["p"] for p in large["items"]} >= {1, 2, 3, 299, 300, 450, 500}
+
+
+def test_pdfium_loads_real_nested_bookmarks(tmp_path):
+    import pytest
+    pypdf = pytest.importorskip("pypdf")
+    path = tmp_path / "bookmarks.pdf"
+    writer = pypdf.PdfWriter()
+    for _ in range(3):
+        writer.add_blank_page(240, 240)
+    parent = writer.add_outline_item("Overview", 0)
+    writer.add_outline_item("Details", 2, parent=parent)
+    writer.write(path)
+    assert PdfDocument.from_pdf(path).toc_bookmarks == [(1, "Overview", 1), (2, "Details", 3)]
+
+
+def test_long_page_span_retains_tail_under_snippet_token_cap():
+    from anchordoc import DocContext
+
+    ctx = DocContext.from_document(PdfDocument.from_pages(["说明材料" * 180] * 100))
+    result = ctx.locate("第10至90页", k=10, snippet_chars=320)
+    selected = [row["p"] for row in result["hits"]]
+    assert 2 <= len(selected) < 10 and (selected[0], selected[-1]) == (10, 90)
+    assert result["est_tokens"] <= 1200 and result["truncated"]

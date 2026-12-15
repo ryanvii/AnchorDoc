@@ -87,6 +87,43 @@ def _constraints(values: Any) -> dict[str, str]:
     return {k: v.strip() for k, v in values.items()}
 
 
+def _exhibit_subject(check: dict) -> str:
+    subject = _normalize(check["requirement"]).strip(" .。:：")
+    return re.sub(r"^(?:(?:attach|provide|include|submit) (?:an? |the )?|(?:请|须|需)?(?:提供|附上))", "", subject)
+
+
+def _independent_exhibit(row: dict, check: dict, excerpts: dict[int, str]) -> tuple[str, list[int]]:
+    """Recover a self-contained issuance sentence, never a model's evidence flag."""
+    subject = _exhibit_subject(check)
+    if not subject:
+        return "", []
+    issued = re.compile(re.escape(subject) + r"(?: (?:issued|awarded) to\s+\S|(?:颁发给|签发给)\S)")
+    # Match a complete sentence in the original, not a substring cut out of
+    # "No certificate issued to ..." or a quoted example in a declaration.
+    candidates = set()
+    for key in ("verbatim_quote", "exhibit_quote"):
+        raw = row.get(key)
+        if isinstance(raw, str):
+            candidates.update(_normalize(s) for s in _sentences(raw))
+    for p, text in excerpts.items():
+        for sentence in _sentences(text):
+            literal = _normalize(sentence)
+            if literal not in candidates or not issued.match(literal):
+                continue
+            if _DECLARATION.search(literal) or re.search(
+                r"\b(?:not|never|revoked|expired|invalid|cancelled|void|sample)\b|过期|撤销|作废|无效|样例",
+                literal,
+            ):
+                continue
+            if all(_contains(sentence, v) for v in check["constraints"].values()) and verify_quote(sentence, text)[0]:
+                return sentence, [p]
+    return "", []
+
+
+def _sentences(text: str) -> list[str]:
+    return [s.strip() for s in re.split(r"(?<=[.!?])\s+|(?<=[。！？])|\n+", text) if s.strip()]
+
+
 def _ground(row: dict, check: dict, excerpts: dict[int, str], mandatory: bool) -> dict:
     raw = row.get("verbatim_quote")
     quote = raw.strip() if isinstance(raw, str) else ""
@@ -100,30 +137,19 @@ def _ground(row: dict, check: dict, excerpts: dict[int, str], mandatory: bool) -
     if check["material_required"] is None or extracted is True:
         check["material_required"] = extracted
     facts["material_required"] = check["material_required"]
+    if check["material_required"] and hits:
+        hits = [p for p in hits if not DocumentIndex.is_page_marker(excerpts[p])]
+        facts.update(cited_pages=hits, verbatim_quote=quote if hits else "")
 
     status, rule = decide_compliance(facts, bool(hits), mandatory)
-    if rule == "R3_DECLARATION_REQUIRES_EXHIBIT":
-        # A reader may have copied a separate declaration after a genuine
-        # issuance sentence. Check the shorter span on the same physical page.
-        for sentence in re.split(r"(?<=[.!?。！？])\s+|\n+", quote):
-            sentence = sentence.strip()
-            if (
-                _DECLARATION.search(_normalize(sentence))
-                or not re.match(
-                    re.escape(_normalize(check["requirement"])) + r"(?: (?:issued|awarded) to\b|颁发给|签发给)",
-                    _normalize(sentence),
-                )
-                or not all(_contains(sentence, v) for v in check["constraints"].values())
-            ):
-                continue
-            pages = [
-                p for p in hits if verify_quote(sentence, excerpts[p])[0] and _contains(excerpts[p], sentence)
-            ]
-            if pages:
-                hits, quote = pages, sentence
-                facts.update(verbatim_quote=quote, cited_pages=hits)
-                status, rule = decide_compliance(facts, True, mandatory)
-                break
+    if rule == "R3_DECLARATION_REQUIRES_EXHIBIT" and _flag(facts.get("covered")) is True:
+        exhibit, pages = _independent_exhibit(row, check, excerpts)
+        if pages:
+            hits, quote = pages, exhibit
+            facts.update(verbatim_quote=quote, cited_pages=hits)
+            status, rule = decide_compliance(facts, True, mandatory)
+    # A proposed auxiliary quote is never exported as verified evidence.
+    facts.pop("exhibit_quote", None)
     missing = [key for key, value in check["constraints"].items() if not _contains(quote, value)]
     if hits and missing:
         status, rule = "needs_review", "R8_SCOPE_UNVERIFIED"
@@ -223,10 +249,13 @@ def _extract(
         "covered means all explicit elements are supported. against requires an explicit contradiction, "
         "never mere absence. Set form_issue for unresolved signature or form issues. "
         "Copy one contiguous quote from one shown page including the identifiers, or leave empty. "
+        "For required exhibits prefer direct proof over a declaration. If both appear, "
+        "you may supply a separate exhibit_quote with the complete issuance sentence from one page. "
+        "A number, a promise or a reference to an exhibit cannot substitute for it. "
         "Provide search_terms for missing proof, including alternative names. "
         'Return {"checks":[{"id":1,"requirement":"","constraints":{},"material_required":false,'
         '"offer_kind":"none","covered":false,"against":false,"form_issue":false,'
-        '"verbatim_quote":"","cited_pages":[],"reason":"","search_terms":[]}]}'
+        '"verbatim_quote":"","exhibit_quote":"","cited_pages":[],"reason":"","search_terms":[]}]}'
         f"\nCandidate Evidence Pages:\n{context}",
         max_tokens=3000,
     )
@@ -349,6 +378,8 @@ def audit_item(
     results = {}
     pending = plan
     searches = []
+    visual_review: set[int] = set()
+    continuation_checks: dict[int, set[int]] = {}
     remaining = max_extra_pages
     stop = ""
     truncated = []
@@ -373,9 +404,44 @@ def audit_item(
             new = _ground(rows.get(key, {}), check, excerpts, mandatory)
             outcomes.append({"id": key, "rule": new["rule"], "pages": new["pages"]})
             previous = results.get(key)
+            if previous and check["material_required"] is True:
+                previous["material_required"] = previous["facts"]["material_required"] = True
             # A fruitless second look must not erase an earlier grounded response.
             if previous is None or new["pages"] or not previous["pages"]:
                 results[key] = new
+        # A material may span scans that have no searchable words. Keep those
+        # pages visible even if the first page satisfied the text check.
+        material = [r for r in results.values() if r["material_required"] is True]
+        if material and any(
+            DocumentIndex.is_page_marker(doc.page_text(p))
+            or (p < doc.num_pages and len("".join(doc.page_text(p + 1).split())) <= 32)
+            for p in batch
+        ):
+            if index is None:
+                index = DocumentIndex(doc)
+            seen = set(read)
+            for record in material:
+                terms = [_exhibit_subject(record), *record["search_terms"], *_terms(record["facts"].get("search_terms"))]
+                walked = set()
+                for p in sorted(batch):
+                    if index.is_page_marker(doc.page_text(p)):
+                        visual_review.add(p)
+                    elif p not in record["pages"] and not (
+                        record["status"] == "needs_review" and any(
+                            term and _contains(excerpts[p], term) for term in terms
+                        )
+                    ):
+                        continue
+                    if p in walked:
+                        continue
+                    for q in index.low_text_continuations(p):
+                        if page_sources and page_sources[q - 1][0] != page_sources[p - 1][0]:
+                            break
+                        walked.add(q)
+                        if index.is_page_marker(doc.page_text(q)) or q not in seen:
+                            visual_review.add(q)
+                            continuation_checks.setdefault(q, set()).add(record["id"])
+            visual_review.difference_update(p for p in batch if not index.is_page_marker(doc.page_text(p)))
         gaps = [r for r in results.values() if r["status"] == "needs_review"]
         history.append(
             {
@@ -418,6 +484,20 @@ def audit_item(
         if index is None:
             index = DocumentIndex(doc)
         batch, searches = _search(index, [results[c["id"]] for c in pending], set(read), min(3, remaining))
+        # Text fragments on structural continuations can be read within the
+        # existing cap. Pure scans stay in the visual queue, never sent as proof.
+        if visual_review and len(batch) < min(3, remaining):
+            open_ids = {c["id"] for c in pending if c["material_required"]}
+            for p in sorted(visual_review):
+                related = continuation_checks.get(p, set()) & open_ids
+                if not related or p in read or p in batch or index.is_page_marker(doc.page_text(p)):
+                    continue
+                batch.append(p)
+                for search in searches:
+                    if search["id"] in related:
+                        search.setdefault("continuations", []).append(p)
+                if len(batch) == min(3, remaining):
+                    break
         if not batch:
             history[-1]["unsuccessful_searches"] = searches
             stop = "no_matching_pages"
@@ -452,6 +532,7 @@ def audit_item(
                 "missing": [r["requirement"] for r in gaps],
                 "read_pages": read,
                 "excerpted_pages": truncated,
+                "visual_review_pages": sorted(visual_review),
                 "rounds": history,
                 "stop_reason": stop,
                 "extra_pages": max_extra_pages - remaining,

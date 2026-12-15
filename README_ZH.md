@@ -217,6 +217,8 @@ python3 examples/evidence_followup.py --out results/evidence
 
 打开输出目录下的 `complete.html` 和 `missing.html` 查看原页。示例用脚本模拟模型输出，PDF 解析、页面排序、引文核对和报告生成均实际运行。用自己的文件时，可在上面的 `audit` 命令中换用[示例清单](examples/evidence_checklist.json)，并按实际要求修改企业、产品、期间和证明材料。默认每条最多补查 2 轮、合计 6 页，支持 `--max-rounds` 和 `--max-extra-pages`。任一设为 0 即关闭审查后的补查。[规则和适用范围](docs/evidence-audit.md)
 
+在开发分支上，[长目录优先保留浅层章节，长页段按预算分散取页](docs/evidence-audit.md#search-and-budgets)。疑似扫描续页会单独列出，便于人工复核。还可以用 [`period_coverage` 计算连续覆盖的完整自然月](docs/evidence-audit.md#calendar-coverage)，避免把签发日算进归属期。
+
 开发分支提供[多文档联合审查和跨文件复算](docs/multi-document.md)。可分别查看[跨文件检索结果](benchmarks/COLLECTION.md)和[本地模型答错、引错页与复算拦截的实例](benchmarks/READERS.md)。
 
 ## 演进方向：证据充分性闭环（`v1.0`）

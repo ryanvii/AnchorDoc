@@ -392,3 +392,95 @@ def test_form_issue_is_retained_when_other_evidence_is_found():
     v = audit(Replay(initial, dict(facts(ACCEPT), id=2)), [CERT, ACCEPT], [1], checks=checks)
     assert v.status == "needs_review" and v.meta["evidence"]["missing"] == [REQ]
     assert v.meta["evidence"]["rounds"][1]["checked"] == [2]
+
+
+def test_declaration_plus_independent_exhibit_binds_only_the_exhibit():
+    issued = "Certificate issued to Acme for AX-1 in 2025."
+    scope = {"entity": "Acme", "product": "AX-1", "period": "2025"}
+
+    def run(page, **flags):
+        return audit(
+            Replay(facts(RESPONSE, exhibit_quote=issued, **flags)), [RESPONSE, page],
+            constraints=scope, max_rounds=0,
+        )
+
+    result = run(issued)
+    assert result.status == "pass" and result.cited_pages == [2]
+    assert result.verbatim_quote == issued
+    assert "exhibit_quote" not in result.facts
+    assert run("No " + issued).status == "needs_review"
+    assert run(issued.replace("AX-1", "AX-10")).status == "needs_review"
+    assert run(issued, form_issue=True).status == "needs_review"
+    assert run(issued, against=True).status != "pass"
+    assert run(issued, covered=False).status == "needs_review"
+    unseen = audit(Replay(facts(RESPONSE, exhibit_quote=issued)), [RESPONSE, issued], [1], max_rounds=0)
+    assert unseen.status == "needs_review"
+
+
+def test_chinese_declaration_and_issuance_require_separate_sentences():
+    text = "我方承诺完全满足要求。证书签发给甲公司。"
+    checks = [{"requirement": "提供证书", "material_required": True}]
+    v = audit(Replay(facts(text)), [text], checks=checks, constraints={"entity": "甲公司"})
+    assert v.status == "pass" and v.verbatim_quote == "证书签发给甲公司。"
+    for invalid in ["证书签发给甲公司已作废。", "证书签发给乙公司。"]:
+        text = "我方承诺满足甲公司要求。" + invalid
+        v = audit(Replay(facts(text)), [text], checks=checks, constraints={"entity": "甲公司"})
+        assert v.status == "needs_review"
+
+
+def test_passing_numeric_obligation_cannot_clear_missing_exhibit():
+    duration = "Duration is 120 days."
+    checks = [{"requirement": REQ, "material_required": True},
+              {"requirement": "Duration of 120 days.", "material_required": False}]
+    replies = {"checks": [facts(RESPONSE, id=1), facts(duration, id=2, material_required=False)]}
+    llm = Replay(replies, facts("Certificate pending.", id=1, offer_kind="response", material_required=False))
+    v = audit(llm, [RESPONSE + " " + duration, "Certificate pending."], [1], checks=checks)
+    assert v.status == "needs_review" and len(llm.prompts) == 2
+    a, b = v.meta["evidence"]["checks"]
+    assert a["material_required"] and b["status"] == "pass"
+
+
+def test_image_continuations_are_disclosed_even_when_text_passes():
+    reader = Replay(facts())
+    v = audit(reader, [CERT, "", "3", "Section 2 - Prices", ""], [1], max_extra_pages=0)
+    ev = v.meta["evidence"]
+    assert ev["visual_review_pages"] == [2, 3]
+    assert ev["read_pages"] == [1] and v.cited_pages == [1]
+    assert len(reader.prompts) == 1
+
+
+def test_pending_continuation_spends_budget_only_on_readable_fragments():
+    fragment = "Issued to Acme."
+    reader = Replay(facts(RESPONSE), facts(fragment))
+    v = audit(reader, [RESPONSE, "", fragment, "faint stamp"], [1], max_extra_pages=1)
+    ev = v.meta["evidence"]
+    assert ev["read_pages"] == [1, 3] and ev["visual_review_pages"] == [2, 4]
+    assert v.cited_pages == [3]
+    scans = audit(Replay(facts(RESPONSE)), [RESPONSE, "", ""], [1])
+    assert scans.status == "needs_review" and scans.meta["evidence"]["visual_review_pages"] == [2, 3]
+
+
+def test_scan_queue_respects_document_and_bookmark_boundaries():
+    from anchordoc import DocumentSet
+
+    proof = PdfDocument.from_pages([CERT, "", ""])
+    docset = {"rules": PdfDocument.from_pages([REQ]), "proof": proof, "other": PdfDocument.from_pages([""])}
+    item = {"id": "c1", "source": {"document": "rules", "page": 1, "quote": REQ}}
+    for bookmarks, pages in [([], [2, 3]), ([(1, "Next", 3)], [2])]:
+        proof.toc_bookmarks = bookmarks
+        docs = DocumentSet(docset, {"rules": "rule", "proof": "evidence", "other": "evidence"})
+        result = docs.audit(item, Replay(facts()), top_k=1, max_rounds=0)
+        assert result["visual_review"] == [{"document": "proof", "page": p} for p in pages]
+        assert result["checks"][0]["citations"] == [{"document": "proof", "page": 1}]
+
+
+def test_unverified_attachment_title_still_surfaces_scanned_pages(tmp_path):
+    from anchordoc import export_html, export_markdown
+
+    v = audit(Replay(MISSING), ["Certificate", "", "第 3 页", "Appendix B", ""], [1], max_rounds=0)
+    assert v.status == "needs_review" and not v.cited_pages
+    assert v.meta["evidence"]["visual_review_pages"] == [2, 3]
+    for report in [export_html([v], tmp_path / "visual.html").read_text(), export_markdown([v])]:
+        assert "Visual review pending" in report
+    marker = audit(Replay(facts("Page 1")), ["Page 1"])
+    assert not marker.cited_pages and marker.status == "needs_review"

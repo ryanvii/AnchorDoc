@@ -177,6 +177,8 @@ python3 examples/evidence_followup.py --out results/evidence
 
 Open `complete.html` and `missing.html` to inspect the original pages. The demo scripts only the model responses. PDF parsing, page ranking, checks and rendering run locally. Use [the checklist](examples/evidence_checklist.json) with the model-backed `audit` command above. [Budgets, decision rules and limitations](docs/evidence-audit.md).
 
+The development version [samples deep outlines and long page ranges](docs/evidence-audit.md#search-and-budgets), flags possible scans for visual review and [counts consecutive full calendar months](docs/evidence-audit.md#calendar-coverage) from selected evidence fields.
+
 On the development branch, try [multi-PDF verification](docs/multi-document.md). Inspect [cross-file retrieval results](benchmarks/COLLECTION.md) and [local reader failures, citations and arithmetic replay](benchmarks/READERS.md).
 
 ### Python SDK (5 Lines)

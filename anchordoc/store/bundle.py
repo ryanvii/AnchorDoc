@@ -23,7 +23,7 @@ from typing import Any
 from ..docbase.pdf_loader import PdfDocument, _clean_labels
 
 BUNDLE_SCHEMA_VERSION = "1"
-TEXT_SCHEMA_VERSION = "v1"
+TEXT_SCHEMA_VERSION = "v2"  # PDFium text layers now include the bookmark tree.
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS meta (

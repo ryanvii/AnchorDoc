@@ -7,6 +7,7 @@ from typing import Iterable
 from ..docbase.pdf_loader import PdfDocument
 from ..runtime.text import BM25Okapi, rrf, tokenize
 from ..types import PageCard
+from .budget import outline_pages, spread
 
 _HEADING_RE = re.compile(
     r"^(?:ITEM\s+\d+[A-Z]?\.?|PART\s+[IVX]+|NOTE\s+\d+|SECTION\s+\d+|CHAPTER\s+\d+|"
@@ -73,7 +74,7 @@ _ORDINAL_WORDS = {
 _PG = r"(?:pages?|slides?)"
 _REF_NUM_RE = re.compile(
     r"(?:\b(?:pages?|slides?|pg\.?)|(?<![A-Za-z])pp?\.)\s*(?:no\.?\s*|number\s*|#\s*)?(\d{1,4})"
-    r"(?:\s*(?:-|–|to|and|&|,|through)\s*(\d{1,4}))?",
+    r"(?:\s*(?P<sep>[-–—~]|to|and|&|,|through)\s*(\d{1,4}))?",
     re.I,
 )
 _REF_WORD_RE = re.compile(r"\b" + _PG + r"\s+(" + "|".join(_NUM_WORDS) + r")\b", re.I)
@@ -82,7 +83,9 @@ _REF_ORD_WORD_RE = re.compile(r"\b(" + "|".join(_ORDINAL_WORDS) + r")\s+" + _PG 
 _REF_LAST_RE = re.compile(r"\b(?:last|final|closing|back)\s+" + _PG + r"\b", re.I)
 _REF_PENULT_RE = re.compile(r"\b(?:penultimate|second[\s-]+(?:to|from)[\s-]+(?:the[\s-]+)?last)\s+" + _PG + r"\b", re.I)
 _REF_COVER_RE = re.compile(r"\b(?:cover|front|title)\s+" + _PG + r"\b", re.I)
-_REF_CJK_RE = re.compile(r"第\s*(\d{1,4})\s*[页頁]")
+_REF_CJK_RE = re.compile(
+    r"第\s*(\d{1,4})(?:\s*[页頁]?\s*([-–—~～至到])\s*第?\s*(\d{1,4}))?\s*[页頁]"
+)
 
 _NUM_TOKEN_RE = re.compile(r"[$¥€(]?-?\d[\d,.]*%?\)?")
 _CONTINUED_RE = re.compile(r"\(?\b(?:continued|cont'd|cont\.)\)?|续表|（续）|\(续\)", re.I)
@@ -182,6 +185,12 @@ class DocumentIndex:
         self.doc = doc
         self.n = doc.num_pages
         self.vision_summaries = vision_summaries or {}
+        self.bookmarks: dict[int, tuple[int, str]] = {}
+        for level, title, page in doc.toc_bookmarks:
+            if 1 <= page <= self.n and title.strip() and (
+                page not in self.bookmarks or level < self.bookmarks[page][0]
+            ):
+                self.bookmarks[page] = (level, " ".join(title.split())[:110])
         self.cards: list[PageCard] = self._build_cards()
         self.toc_pages: set[int] = set(self.find_printed_toc_pages()) | {c.page for c in self.cards if c.is_toc}
 
@@ -365,7 +374,9 @@ class DocumentIndex:
         self._printed_map_cache = out
         return out
 
-    def resolve_page_refs(self, query: str, max_pages: int = 8) -> list[int]:
+    def resolve_page_refs(
+        self, query: str, max_pages: int = 8, *, bounds: tuple[int, int] | None = None
+    ) -> list[int]:
         """Map explicit page references in a query to candidate PHYSICAL pages.
 
         Handles "page N", "pages N-M", "slide N", "p. N", "pp. N", "page two", "2nd page",
@@ -374,27 +385,29 @@ class DocumentIndex:
         because users quote whatever number they see printed on the page.
         """
         q = query or ""
-        if not q.strip() or self.n == 0:
+        if not q.strip() or self.n == 0 or max_pages < 1:
             return []
+        lo, hi = bounds or (1, self.n)
+        lo, hi = max(1, lo), min(hi, self.n)
         nums: list[int] = []
         specials: list[int] = []
-        for m in _REF_NUM_RE.finditer(q):
-            a = int(m.group(1))
-            b = int(m.group(2)) if m.group(2) else None
-            if b is not None and a < b <= a + 5:
-                nums.extend(range(a, b + 1))
-            else:
-                nums.append(a)
-                if b is not None:
-                    nums.append(b)
+        ranges = []
+        for pattern in (_REF_NUM_RE, _REF_CJK_RE):
+            for m in pattern.finditer(q):
+                a = int(m[1])
+                b = int(m[3]) if m[3] else None
+                if b is None:
+                    nums.append(a)
+                elif a >= b or m[2].lower() in {"and", "&", ","}:
+                    nums.extend((a, b))
+                else:
+                    ranges.append((a, b))
         for m in _REF_WORD_RE.finditer(q):
             nums.append(_NUM_WORDS[m.group(1).lower()])
         for m in _REF_ORD_NUM_RE.finditer(q):
             nums.append(int(m.group(1)))
         for m in _REF_ORD_WORD_RE.finditer(q):
             nums.append(_ORDINAL_WORDS[m.group(1).lower()])
-        for m in _REF_CJK_RE.finditer(q):
-            nums.append(int(m.group(1)))
         if _REF_PENULT_RE.search(q):
             specials.append(max(1, self.n - 1))
         elif _REF_LAST_RE.search(q):
@@ -410,16 +423,23 @@ class DocumentIndex:
         for p, lb in printed.items():
             by_label.setdefault(lb.strip().lower(), []).append(p)
 
-        uniq = list(dict.fromkeys(nums))
-        cands = list(specials)
-        cands += [n_ for n_ in uniq if 1 <= n_ <= self.n]  # physical interpretation first
-        for n_ in uniq:  # then printed-label interpretation
-            cands += sorted(by_label.get(str(n_), []))
-        out: list[int] = []
-        for p in cands:
-            if 1 <= p <= self.n and p not in out:
-                out.append(p)
-        return out[:max_pages]
+        # Reserve explicit single references before sampling large spans.
+        # Clip before sampling, including when locate() is scoped to a subrange.
+        cands = [p for p in dict.fromkeys(specials + nums) if lo <= p <= hi]
+        for i, (a, b) in enumerate(ranges):
+            slots = max_pages - len(cands)
+            if slots <= 0:
+                break
+            quota = (slots + len(ranges) - i - 1) // (len(ranges) - i)
+            physical = range(max(a, lo), min(b, hi) + 1)
+            sample = spread(physical, quota)
+            cands.extend(p for p in sample if p not in cands)
+            nums.extend(spread(range(a, b + 1), quota))
+        for n in dict.fromkeys(nums):
+            for p in by_label.get(str(n), []):
+                if lo <= p <= hi and p not in cands:
+                    cands.append(p)
+        return cands[:max_pages]
 
     # ------------------------------------------------------------------------------------
     # Table continuation across page breaks
@@ -429,6 +449,36 @@ class DocumentIndex:
         if not (3 <= len(ln) <= 95) or _is_numeric_dense(ln) or re.fullmatch(r"[\d.,\s$%()\-–]+", ln):
             return False
         return bool(_HEADING_RE.match(ln) or _STMT_RE.search(ln) or _NOTE_RE.match(ln) or _TABLE_CUE_RE.search(ln))
+
+    def low_text_continuations(self, page: int) -> list[int]:
+        """Adjacent possible scans, never evidence. Stop at a new heading or bookmark."""
+        if not 1 <= page <= self.n or page in self.toc_pages:
+            return []
+        pages = []
+        for p in range(page + 1, self.n + 1):
+            if p in self.bookmarks or p in self.toc_pages:
+                break
+            card = self.cards[p - 1]
+            if card.section_path != self.cards[page - 1].section_path:
+                break
+            text = self.doc.page_text(p).strip()
+            if text and not self.is_page_marker(text):
+                if len("".join(text.split())) > 32 or card.has_table:
+                    break
+                if _SUBHEAD_STRUCT_RE.match(card.heading) or _HEADING_RE.match(card.heading) or re.match(
+                    r"^(?:appendix|annex|exhibit|schedule)\b|^附[件录表]\s*[一二三四五六七八九十\dA-Z]",
+                    card.heading, re.I,
+                ):
+                    break
+            pages.append(p)
+        return pages
+
+    @staticmethod
+    def is_page_marker(text: str) -> bool:
+        return not text.strip() or bool(re.fullmatch(
+            r"(?:page|p\.|pg\.?|slide|第)?\s*[-–—]?\s*\d{1,5}\s*[-–—页]?"
+            r"(?:\s*(?:of|/|共)\s*\d{1,5}\s*页?)?", text.strip(), re.I,
+        ))
 
     def continuation_neighbors(self, page: int) -> list[int]:
         """Adjacent pages a table on ``page`` probably continues from / into.
@@ -492,6 +542,12 @@ class DocumentIndex:
         offsets.sort()
         return offsets[len(offsets) // 2]
 
+    def outline_priority(self, page: int, tier: int) -> tuple[int, int]:
+        """Explicit bookmark hierarchy wins over inferred page tiers."""
+        if page in self.bookmarks:
+            return (0, self.bookmarks[page][0])
+        return (1, tier)
+
     def build_structural_outline(self, max_anchors: int = 95) -> str:
         """Build Zero-LLM Structural Anchor Map (~50ms, 0 LLM calls) for global navigation."""
         anchors: list[tuple[int, int, str]] = []
@@ -499,6 +555,14 @@ class DocumentIndex:
         subhead_re = re.compile(r"^[A-Z][A-Za-z0-9\s,&/'-]{4,68}$")
 
         for p in range(1, self.n + 1):
+            if p in self.bookmarks:
+                title = self.bookmarks[p][1]
+                card = self.cards[p - 1]
+                heading = card.heading if card.heading and card.heading not in title else ""
+                label = f"{title} | {heading}" if heading else title
+                tag = " [TABLE]" if card.has_table else ""
+                anchors.append((0, p, f"p.{p}: {label[:175]}{tag}"))
+                continue
             if p in toc_set:
                 continue
             txt = self.doc.pages[p - 1] or ""
@@ -529,17 +593,9 @@ class DocumentIndex:
             elif p <= 18 or (len(clean[0]) <= 68 and subhead_re.match(clean[0]) and len(clean) >= 4):
                 anchors.append((3, p, f"p.{p}: {head_blob}{tag}"))
 
-        kept = [a for a in anchors if a[0] <= 2]
-        rem = [a for a in anchors if a[0] > 2]
-        budget = max(0, max_anchors - len(kept))
-        if budget > 0 and rem:
-            if len(rem) <= budget:
-                kept.extend(rem)
-            else:
-                step = len(rem) / budget
-                kept.extend(rem[int(i * step)] for i in range(budget))
-        kept.sort(key=lambda x: x[1])
-        return "\n".join(x[2] for x in kept[:max_anchors])
+        labels = {page: label for _, page, label in anchors}
+        ranks = {page: self.outline_priority(page, tier) for tier, page, _ in anchors}
+        return "\n".join(labels[p] for p in outline_pages(ranks, max_anchors))
 
     def rank_pagecard_rrf(
         self, query: str, top_k: int = 10, exclude_toc: bool = True, demote_toc: bool = False

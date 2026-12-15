@@ -40,6 +40,17 @@ class DocumentSet:
         self._pages = PdfDocument.from_pages([documents[k].page_text(p) for k, p in self.refs])
         self._pages.toc_bookmarks = [(1, key, i) for i, (key, page) in enumerate(self.refs, 1) if page == 1]
         self._offsets = {key: i - 1 for _, key, i in self._pages.toc_bookmarks}
+        # Preserve internal section boundaries when concatenating evidence. Never
+        # let a document-local bookmark replace the file's physical offset.
+        self._pages.toc_bookmarks = [
+            entry
+            for key, offset in self._offsets.items()
+            for entry in [(1, key, offset + 1)] + [
+                (level + 1, title, offset + p)
+                for level, title, p in documents[key].toc_bookmarks
+                if 1 <= p <= documents[key].num_pages
+            ]
+        ]
 
     @cached_property
     def _index(self):
@@ -173,6 +184,7 @@ class DocumentSet:
             "stop_reason": issue,
             "checks": [],
             "rounds": [],
+            "visual_review": [],
             "read": [],
         }
         if issue:
@@ -234,6 +246,7 @@ class DocumentSet:
             read=[self._ref(n) for n in e["read_pages"]],
             rounds=rounds,
             excerpted=[self._ref(n) for n in e["excerpted_pages"]],
+            visual_review=[self._ref(n) for n in e["visual_review_pages"]],
             stop_reason=e["stop_reason"],
         )
 
