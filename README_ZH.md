@@ -32,7 +32,7 @@ AI 回答：“FY2025 营收为 **1,421 百万美元**”，并引用了第 2 �
 | --- | ---: | ---: |
 | Total revenue（总营收） | 1,420 | 1,421 |
 
-安装 AnchorDoc 0.10.0 后，在仓库根目录运行：
+安装 AnchorDoc 0.11.0 后，在仓库根目录运行：
 
 ```bash
 anchordoc verify-claim benchmarks/numeric-spot-check/filing.pdf \
@@ -202,7 +202,7 @@ anchordoc audit submission.pdf --checklist examples/sample_checklist.json --html
 
 ---
 
-## 缺证时继续找（v0.10.0 源码版）
+## 缺证时继续找（v0.11.0 源码版）
 
 第 1 页写了“完全响应”，但要求的是签收记录。运行下面的[离线示例](examples/evidence_followup.py)，比较两份只差一份凭证的合成 PDF。
 
@@ -217,9 +217,9 @@ python3 examples/evidence_followup.py --out results/evidence
 
 打开输出目录下的 `complete.html` 和 `missing.html` 查看原页。示例用脚本模拟模型输出，PDF 解析、页面排序、引文核对和报告生成均实际运行。用自己的文件时，可在上面的 `audit` 命令中换用[示例清单](examples/evidence_checklist.json)，并按实际要求修改企业、产品、期间和证明材料。默认每条最多补查 2 轮、合计 6 页，支持 `--max-rounds` 和 `--max-extra-pages`。任一设为 0 即关闭审查后的补查。[规则和适用范围](docs/evidence-audit.md)
 
-在开发分支上，[长目录优先保留浅层章节，长页段按预算分散取页](docs/evidence-audit.md#search-and-budgets)。疑似扫描续页会单独列出，便于人工复核。还可以用 [`period_coverage` 计算连续覆盖的完整自然月](docs/evidence-audit.md#calendar-coverage)，避免把签发日算进归属期。
+在 0.11.0 中，[长目录优先保留浅层章节，长页段按预算分散取页](docs/evidence-audit.md#search-and-budgets)。疑似扫描续页会单独列出，便于人工复核。还可以用 [`period_coverage` 计算连续覆盖的完整自然月](docs/evidence-audit.md#calendar-coverage)，避免把签发日算进归属期。
 
-开发分支提供[多文档联合审查和跨文件复算](docs/multi-document.md)。可分别查看[跨文件检索结果](benchmarks/COLLECTION.md)和[本地模型答错、引错页与复算拦截的实例](benchmarks/READERS.md)。
+0.11.0 支持[多文档联合审查和跨文件复算](docs/multi-document.md)。可分别查看[跨文件检索结果](benchmarks/COLLECTION.md)和[本地模型答错、引错页与复算拦截的实例](benchmarks/READERS.md)。
 
 ## 演进方向：证据充分性闭环（`v1.0`）
 
@@ -228,6 +228,7 @@ python3 examples/evidence_followup.py --out results/evidence
 > *系统如何知道自己当前拿到的上下文已经足够回答问题？又在什么时候必须多读一页（例如去年的对照表、定义调整口径的附注、或未展开的扫描附件），从而修正最初看似合理的草稿答案？*
 
 - **截至 `v0.9.4`**：已完成零 LLM 结构锚点图、续表自动扩展、条件缺口追问（`B42`）、零 LLM 跨页附注引用缺口检测（`detect_unresolved_references`）、三值视觉门禁（`stated | derivable | absent`）以及单元格级确定性核验（`VERIFIED | PARTIALLY_VERIFIED | FAILED | UNVERIFIED`）。
+- **`v0.10–0.11`** 已支持缺证时按预算补查、跨文件核验、按书签层级导航，并列出疑似扫描续页供人工复核。
 - **下一阶段（`v1.0`）**：把跨页附注引用、缺对比期与口径缺口检测全面接入通用检索主循环与 MCP 工具链，在任意 100–600 页真实长文档上实现端到端“拿不全就继续找，找全了再给可核对结论”的闭环阅读。
 
 ---
@@ -241,7 +242,7 @@ python3 examples/evidence_followup.py --out results/evidence
   author  = {Wu, HuiYang},
   title   = {AnchorDoc: Zero-Index-Cost Long-Document Context Engineering with Falsifiable Evidence Chains},
   year    = {2026},
-  version = {0.10.0},
+  version = {0.11.0},
   doi     = {10.5281/zenodo.24453580},
   url     = {https://github.com/ryanvii/AnchorDoc},
   license = {Apache-2.0}

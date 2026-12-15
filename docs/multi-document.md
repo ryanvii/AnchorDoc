@@ -1,4 +1,4 @@
-# Multi-document evidence checks (development branch)
+# Multi-document evidence checks (v0.11.0)
 
 Use a separate manifest for each organization or submission. A case includes the governing PDFs, any explicitly linked amendments, and the exhibits that may support it. A public reference always contains both a document ID and a 1-based physical page. Only PDFs below the manifest directory are accepted. Only use manifests and files you trust.
 

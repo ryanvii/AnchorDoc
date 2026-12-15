@@ -12,7 +12,7 @@ from .store import BundleStore, load_document
 from .types import AuditVerdict, ExtractedRequirement, PageCard, RetrievalTrace, SourceLine, SpanCard
 from .verify import detect_unresolved_references, parse_page_rows, period_coverage, verify_claim, verify_operand
 
-__version__ = "0.11.0.dev0"
+__version__ = "0.11.0"
 
 __all__ = [
     "__version__",
