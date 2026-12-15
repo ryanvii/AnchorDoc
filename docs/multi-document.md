@@ -33,6 +33,8 @@ library = DocumentSet(docs, {name: "evidence" for name in docs})
 print(library.search("How much revenue did Acme earn in FY2024?", top_k=5))
 ```
 
+The default `auto` mode uses document IDs, issuer initials, years and quarters to prioritize filings. Use meaningful IDs such as `Acme_2024_10K`. English financial cues can bring income statements, balance sheets and cash flows into the same page budget. Repeated headings can surface a second page of a split statement. These are ranking hints only. An ambiguous abbreviation, an unusual filing name or a question about a footnote can lead to a wrong page. Use `mode="collection"` for the prior lexical ranking with page cards and ID bonuses. See the [retrieval evaluation](../benchmarks/COLLECTION.md).
+
 ## Verify a calculation across two PDFs
 
 Save the JSON below alongside the two PDFs and run `anchordoc audit-set calculation.json`. This path uses no LLM. Both operand references must match independently, including the label, any supplied period and numeric scale. A match in a different document or on another page cannot rescue a bad operand. Formulas use the existing arithmetic checks. Use compatible units and currencies. The calculation checks printed values and arithmetic, without independently validating the business definition of the formula.

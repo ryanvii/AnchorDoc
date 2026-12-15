@@ -137,7 +137,8 @@ MODES = {
 }
 
 
-def run(out: Path, live: bool = False) -> dict:
+def run(out: Path, live: bool = False, *, bounded_only: bool = False) -> dict:
+    modes = {k: v for k, v in MODES.items() if not bounded_only or k != "full_text"}
     cases = list(dict.fromkeys(v for pair in PAIRS.values() for v in pair))
     rows = []
     llm = CachedLLM(cache_dir=out / "cache") if live else FixtureReader()
@@ -145,7 +146,7 @@ def run(out: Path, live: bool = False) -> dict:
         manifest, expected = fixture(out / name, name)
         data = json.loads(manifest.read_text())
         item = data["items"][0]
-        for mode, params in MODES.items():
+        for mode, params in modes.items():
             if live:
                 llm.reset_stats()
             start = time.perf_counter()
@@ -168,7 +169,7 @@ def run(out: Path, live: bool = False) -> dict:
                 )
             )
     summary = {}
-    for mode in MODES:
+    for mode in modes:
         selected = [r for r in rows if r["mode"] == mode]
         ok = {r["case"] for r in selected if r["actual"] == r["expected"]}
         summary[mode] = dict(
@@ -193,5 +194,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--live", action="store_true", help="Use the configured provider on synthetic files.")
+    parser.add_argument("--bounded-only", action="store_true", help="Skip the 800-page full context trial.")
     args = parser.parse_args()
-    print(json.dumps(run(args.out, args.live)["summary"], indent=2))
+    print(json.dumps(run(args.out, args.live, bounded_only=args.bounded_only)["summary"], indent=2))

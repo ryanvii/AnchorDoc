@@ -11,6 +11,7 @@ from typing import Any
 from .adjudicate.compliance import _contains, audit_item
 from .docbase import PdfDocument
 from .index import DocumentIndex
+from .retrieve.statements import StatementPages, needs, route_filings
 from .runtime import tokenize, verify_quote
 from .runtime.llm import LLMClient
 from .verify import verify_claim, verify_operand
@@ -38,6 +39,7 @@ class DocumentSet:
             raise ValueError("At least one evidence page is required")
         self._pages = PdfDocument.from_pages([documents[k].page_text(p) for k, p in self.refs])
         self._pages.toc_bookmarks = [(1, key, i) for i, (key, page) in enumerate(self.refs, 1) if page == 1]
+        self._offsets = {key: i - 1 for _, key, i in self._pages.toc_bookmarks}
 
     @cached_property
     def _index(self):
@@ -71,9 +73,39 @@ class DocumentSet:
             p for p in sorted(range(1, len(scores) + 1), key=lambda p: -scores[p - 1]) if scores[p - 1] > 0
         ][:k]
 
-    def search(self, query: str, top_k: int = 5, mode: str = "collection") -> list[dict]:
-        """Return named evidence pages, never pages from the governing documents."""
-        return [self._ref(p) for p in self._rank(query, top_k, mode)]
+    @cached_property
+    def _statements(self):
+        return {k: StatementPages(doc) for k, doc in self.documents.items() if self.roles[k] == "evidence"}
+
+    def search(self, query: str, top_k: int = 5, mode: str = "auto") -> list[dict]:
+        """Return named evidence pages, never pages from the governing documents.
+
+        In auto mode use issuer and period cues for filing selection and English
+        statement cues for complementary pages. Use collection for lexical ranking.
+        """
+        if type(top_k) is not int or top_k < 1:
+            raise ValueError("top_k must be positive")
+        if mode != "auto":
+            return [self._ref(p) for p in self._rank(query, top_k, mode)]
+        return [self._ref(p) for p in self._route(query, top_k)]
+
+    def _route(self, query: str, top_k: int) -> list[int]:
+        """Internal page slots shared by search and the first audit round."""
+        ranked = self._rank(query, len(self.refs), "collection")
+        candidates = list(dict.fromkeys([self.refs[p - 1][0] for p in ranked] + list(self._statements)))
+        routed = route_filings(candidates, query)
+        choices = routed[:2] or (candidates[:1] if ranked or len(candidates) == 1 else [])
+        selected, continuations = [], []
+        for kind in needs(query):
+            for name in choices:
+                pages = self._statements[name].primary.get(kind, [])
+                for i, page in enumerate(pages):
+                    (continuations if i else selected).append(self._offsets[name] + page)
+        if routed:
+            # Mix in global hits after the preferred filing's lexical matches.
+            preferred = [p for p in ranked if self.refs[p - 1][0] in choices]
+            ranked = preferred[: max(1, top_k - 1)] + ranked[:top_k]
+        return list(dict.fromkeys(selected + continuations + ranked[: 2 * top_k]))[:top_k]
 
     @classmethod
     def load(cls, directory: Path, entries: list[dict]) -> DocumentSet:
@@ -152,7 +184,7 @@ class DocumentSet:
         else:
             # Rank all evidence pages under a single IDF distribution. The original
             # rule is never included in the query when a replacement is active.
-            initial = self._rank(requirement, top_k, "collection")
+            initial = self._route(requirement, top_k)
             if not initial:
                 initial = list(range(1, min(top_k, len(self.refs)) + 1))
         mandatory = active.get("mandatory", True)

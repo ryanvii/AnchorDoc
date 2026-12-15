@@ -15,14 +15,20 @@ if str(ROOT) not in sys.path:
 from anchordoc import DocumentSet, PdfDocument  # noqa: E402
 
 
-METHODS = ["bm25", "collection", "bm25_id", "cards"]
+METHODS = ["bm25", "collection", "bm25_id", "cards", "auto"]
 
 
-def run(data: Path, out: Path):
+def run(data: Path, out: Path, *, dense_cache: Path | None = None, auto_only=False):
     start = time.monotonic()
     files = sorted((data / "financebench_pdfs").glob("*.pdf"))
     docs = {f.stem: PdfDocument.from_pdf(f) for f in files}
     corpus = DocumentSet(docs, {k: "evidence" for k in docs})
+    methods = ["auto"] if auto_only else list(METHODS)
+    if dense_cache:
+        from benchmarks.dense_pages import DensePages
+
+        dense = DensePages(docs, dense_cache)
+        methods = ["bge_page"]
     rows = []
     for line in (data / "financebench_merged.jsonl").read_text(encoding="utf-8").splitlines():
         q = json.loads(line)
@@ -30,8 +36,10 @@ def run(data: Path, out: Path):
         gold = {ev["evidence_page_num"] + 1 for ev in q["evidence"]}
         if not gold or min(gold) < 1 or max(gold) > docs[name].num_pages:
             raise ValueError(q["financebench_id"])
-        for method in METHODS:
-            hits = corpus.search(q["question"], 5, method)
+        for method in methods:
+            hits = (
+                dense.search(q["question"]) if method == "bge_page" else corpus.search(q["question"], 5, method)
+            )
             found = {r["page"] for r in hits if r["document"] == name}
             rows.append(
                 dict(
@@ -46,10 +54,12 @@ def run(data: Path, out: Path):
                 )
             )
     summary = {}
-    for method in METHODS:
+    for method in methods:
         selected = [r for r in rows if r["method"] == method]
         summary[method] = {
             "questions": len(selected),
+            "multi_all": sum(r["all_gold"] and len(r["gold"]) > 1 for r in selected),
+            "multi_total": sum(len(r["gold"]) > 1 for r in selected),
             **{k: sum(r[k] for r in selected) for k in ("document_hit", "hit", "all_gold")},
         }
     result = dict(
@@ -69,5 +79,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", required=True, type=Path)
     parser.add_argument("--out", type=Path, required=True)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--dense-cache", type=Path, help="Run the optional BGE baseline only.")
+    group.add_argument(
+        "--auto-only", action="store_true", help="Run only automatic filing and statement routing."
+    )
     args = parser.parse_args()
-    print({k: v for k, v in run(args.data, args.out).items() if k != "rows"})
+    print(
+        {
+            k: v
+            for k, v in run(args.data, args.out, dense_cache=args.dense_cache, auto_only=args.auto_only).items()
+            if k != "rows"
+        }
+    )

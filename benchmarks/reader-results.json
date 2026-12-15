@@ -1,0 +1,532 @@
+{
+  "model": "qwen3:4b-instruct",
+  "temperature": 0,
+  "seed": 42,
+  "context": 16384,
+  "sha256": {
+    "statements": "e110b100290c7fd82e218151cad28fd9b8a0ffcb57fb8ffb560cff975dc5e9ad",
+    "notes": "1a38442e3520d72478a3fccf85587ac83bb93827476024591bbed5e9b37c7da6",
+    "partial": "d492dc16725ca7f496995924223729fbd5e45c8634dba74a274329fe5b044f4a"
+  },
+  "methods": {
+    "pageindex": [
+      {
+        "id": "revenue",
+        "selected": null,
+        "response": {
+          "answer": null,
+          "pages": []
+        },
+        "correct": false,
+        "exact_pages": false
+      },
+      {
+        "id": "capex",
+        "selected": null,
+        "response": {
+          "answer": 85,
+          "pages": [
+            "statements.pdf:2",
+            "notes.pdf:2"
+          ]
+        },
+        "correct": true,
+        "exact_pages": false
+      },
+      {
+        "id": "debt",
+        "selected": null,
+        "response": {
+          "answer": 10.0,
+          "pages": [
+            "statements.pdf:3",
+            "notes.pdf:1"
+          ]
+        },
+        "correct": true,
+        "exact_pages": true
+      },
+      {
+        "id": "adjusted",
+        "selected": null,
+        "response": {
+          "answer": null,
+          "pages": [
+            "notes.pdf:1",
+            "statements.pdf:1"
+          ]
+        },
+        "correct": false,
+        "exact_pages": false
+      },
+      {
+        "id": "absent",
+        "selected": null,
+        "response": {
+          "answer": null,
+          "pages": []
+        },
+        "correct": true,
+        "exact_pages": null
+      },
+      {
+        "id": "removed_note",
+        "selected": null,
+        "response": {
+          "answer": 4.0,
+          "pages": [
+            "statements.pdf:2"
+          ]
+        },
+        "correct": false,
+        "exact_pages": null
+      }
+    ],
+    "auto": [
+      {
+        "id": "revenue",
+        "selected": [
+          "statements.pdf:2",
+          "notes.pdf:2",
+          "statements.pdf:4"
+        ],
+        "response": {
+          "answer": 1050,
+          "pages": [
+            "statements.pdf:2"
+          ]
+        },
+        "correct": true,
+        "exact_pages": true
+      },
+      {
+        "id": "capex",
+        "selected": [
+          "statements.pdf:2",
+          "statements.pdf:4",
+          "notes.pdf:2"
+        ],
+        "response": {
+          "answer": 180,
+          "pages": [
+            "statements.pdf:2",
+            "statements.pdf:4",
+            "notes.pdf:2"
+          ]
+        },
+        "correct": false,
+        "exact_pages": false
+      },
+      {
+        "id": "debt",
+        "selected": [
+          "notes.pdf:1",
+          "statements.pdf:2",
+          "statements.pdf:3"
+        ],
+        "response": {
+          "answer": 10.0,
+          "pages": [
+            "statements.pdf:3",
+            "notes.pdf:1"
+          ]
+        },
+        "correct": true,
+        "exact_pages": true
+      },
+      {
+        "id": "adjusted",
+        "selected": [
+          "statements.pdf:2",
+          "statements.pdf:1",
+          "notes.pdf:2"
+        ],
+        "response": {
+          "answer": 4.0,
+          "pages": [
+            "statements.pdf:1",
+            "statements.pdf:2",
+            "notes.pdf:2"
+          ]
+        },
+        "correct": false,
+        "exact_pages": false
+      },
+      {
+        "id": "absent",
+        "selected": [
+          "statements.pdf:2",
+          "statements.pdf:4",
+          "notes.pdf:2"
+        ],
+        "response": {
+          "answer": null,
+          "pages": [
+            "statements.pdf:2",
+            "statements.pdf:4",
+            "notes.pdf:2"
+          ]
+        },
+        "correct": true,
+        "exact_pages": null
+      },
+      {
+        "id": "removed_note",
+        "selected": [
+          "statements.pdf:2",
+          "statements.pdf:1",
+          "statements.pdf:3"
+        ],
+        "response": {
+          "answer": 4.0,
+          "pages": [
+            "statements.pdf:1",
+            "statements.pdf:2",
+            "statements.pdf:3"
+          ]
+        },
+        "correct": false,
+        "exact_pages": null
+      }
+    ],
+    "bge": [
+      {
+        "id": "revenue",
+        "selected": [
+          "statements.pdf:4",
+          "statements.pdf:3",
+          "statements.pdf:2"
+        ],
+        "response": {
+          "answer": 1050,
+          "pages": [
+            "statements.pdf:2"
+          ]
+        },
+        "correct": true,
+        "exact_pages": true
+      },
+      {
+        "id": "capex",
+        "selected": [
+          "statements.pdf:4",
+          "statements.pdf:3",
+          "statements.pdf:2"
+        ],
+        "response": {
+          "answer": 180,
+          "pages": [
+            "statements.pdf:2",
+            "statements.pdf:4"
+          ]
+        },
+        "correct": false,
+        "exact_pages": true
+      },
+      {
+        "id": "debt",
+        "selected": [
+          "notes.pdf:1",
+          "statements.pdf:3",
+          "statements.pdf:4"
+        ],
+        "response": {
+          "answer": 10,
+          "pages": [
+            "statements.pdf:3",
+            "notes.pdf:1"
+          ]
+        },
+        "correct": true,
+        "exact_pages": true
+      },
+      {
+        "id": "adjusted",
+        "selected": [
+          "statements.pdf:2",
+          "statements.pdf:1",
+          "statements.pdf:3"
+        ],
+        "response": {
+          "answer": 4.0,
+          "pages": [
+            "statements.pdf:1",
+            "statements.pdf:2",
+            "statements.pdf:3"
+          ]
+        },
+        "correct": false,
+        "exact_pages": false
+      },
+      {
+        "id": "absent",
+        "selected": [
+          "statements.pdf:3",
+          "statements.pdf:4",
+          "statements.pdf:2"
+        ],
+        "response": {
+          "answer": null,
+          "pages": [
+            "statements.pdf:2",
+            "statements.pdf:3",
+            "statements.pdf:4"
+          ]
+        },
+        "correct": true,
+        "exact_pages": null
+      },
+      {
+        "id": "removed_note",
+        "selected": [
+          "statements.pdf:2",
+          "statements.pdf:1",
+          "statements.pdf:3"
+        ],
+        "response": {
+          "answer": 4.0,
+          "pages": [
+            "statements.pdf:1",
+            "statements.pdf:2",
+            "statements.pdf:3"
+          ]
+        },
+        "correct": false,
+        "exact_pages": null
+      }
+    ],
+    "collection": [
+      {
+        "id": "revenue",
+        "selected": [
+          "statements.pdf:2",
+          "notes.pdf:2",
+          "statements.pdf:4"
+        ],
+        "response": {
+          "answer": 1050,
+          "pages": [
+            "statements.pdf:2"
+          ]
+        },
+        "correct": true,
+        "exact_pages": true
+      },
+      {
+        "id": "capex",
+        "selected": [
+          "statements.pdf:4",
+          "statements.pdf:2",
+          "notes.pdf:2"
+        ],
+        "response": {
+          "answer": 180,
+          "pages": [
+            "statements.pdf:2",
+            "statements.pdf:4",
+            "notes.pdf:2"
+          ]
+        },
+        "correct": false,
+        "exact_pages": false
+      },
+      {
+        "id": "debt",
+        "selected": [
+          "notes.pdf:1",
+          "statements.pdf:2",
+          "statements.pdf:3"
+        ],
+        "response": {
+          "answer": 10.0,
+          "pages": [
+            "statements.pdf:3",
+            "notes.pdf:1"
+          ]
+        },
+        "correct": true,
+        "exact_pages": true
+      },
+      {
+        "id": "adjusted",
+        "selected": [
+          "statements.pdf:1",
+          "statements.pdf:2",
+          "notes.pdf:2"
+        ],
+        "response": {
+          "answer": 4.0,
+          "pages": [
+            "statements.pdf:1",
+            "statements.pdf:2",
+            "notes.pdf:2"
+          ]
+        },
+        "correct": false,
+        "exact_pages": false
+      },
+      {
+        "id": "absent",
+        "selected": [
+          "statements.pdf:2",
+          "statements.pdf:4",
+          "notes.pdf:2"
+        ],
+        "response": {
+          "answer": null,
+          "pages": [
+            "statements.pdf:2",
+            "statements.pdf:4",
+            "notes.pdf:2"
+          ]
+        },
+        "correct": true,
+        "exact_pages": null
+      },
+      {
+        "id": "removed_note",
+        "selected": [
+          "statements.pdf:1",
+          "statements.pdf:2",
+          "statements.pdf:3"
+        ],
+        "response": {
+          "answer": 4.0,
+          "pages": [
+            "statements.pdf:1",
+            "statements.pdf:2",
+            "statements.pdf:3"
+          ]
+        },
+        "correct": false,
+        "exact_pages": null
+      }
+    ],
+    "full": [
+      {
+        "id": "revenue",
+        "selected": [
+          "statements.pdf:1",
+          "statements.pdf:2",
+          "statements.pdf:3",
+          "statements.pdf:4",
+          "notes.pdf:1",
+          "notes.pdf:2"
+        ],
+        "response": {
+          "answer": 1050,
+          "pages": [
+            "statements.pdf:2"
+          ]
+        },
+        "correct": true,
+        "exact_pages": true
+      },
+      {
+        "id": "capex",
+        "selected": [
+          "statements.pdf:1",
+          "statements.pdf:2",
+          "statements.pdf:3",
+          "statements.pdf:4",
+          "notes.pdf:1",
+          "notes.pdf:2"
+        ],
+        "response": {
+          "answer": 185,
+          "pages": [
+            "statements.pdf:2",
+            "statements.pdf:4"
+          ]
+        },
+        "correct": false,
+        "exact_pages": true
+      },
+      {
+        "id": "debt",
+        "selected": [
+          "statements.pdf:1",
+          "statements.pdf:2",
+          "statements.pdf:3",
+          "statements.pdf:4",
+          "notes.pdf:1",
+          "notes.pdf:2"
+        ],
+        "response": {
+          "answer": 10,
+          "pages": [
+            "statements.pdf:3",
+            "notes.pdf:1"
+          ]
+        },
+        "correct": true,
+        "exact_pages": true
+      },
+      {
+        "id": "adjusted",
+        "selected": [
+          "statements.pdf:1",
+          "statements.pdf:2",
+          "statements.pdf:3",
+          "statements.pdf:4",
+          "notes.pdf:1",
+          "notes.pdf:2"
+        ],
+        "response": {
+          "answer": 4.0,
+          "pages": [
+            "statements.pdf:1",
+            "statements.pdf:2",
+            "notes.pdf:2"
+          ]
+        },
+        "correct": false,
+        "exact_pages": false
+      },
+      {
+        "id": "absent",
+        "selected": [
+          "statements.pdf:1",
+          "statements.pdf:2",
+          "statements.pdf:3",
+          "statements.pdf:4",
+          "notes.pdf:1",
+          "notes.pdf:2"
+        ],
+        "response": {
+          "answer": null,
+          "pages": [
+            "statements.pdf:1",
+            "statements.pdf:2",
+            "statements.pdf:3",
+            "statements.pdf:4",
+            "notes.pdf:1",
+            "notes.pdf:2"
+          ]
+        },
+        "correct": true,
+        "exact_pages": null
+      },
+      {
+        "id": "removed_note",
+        "selected": [
+          "statements.pdf:1",
+          "statements.pdf:2",
+          "statements.pdf:3",
+          "statements.pdf:4",
+          "partial.pdf:1"
+        ],
+        "response": {
+          "answer": 4.0,
+          "pages": [
+            "statements.pdf:1",
+            "statements.pdf:2",
+            "statements.pdf:6"
+          ]
+        },
+        "correct": false,
+        "exact_pages": null
+      }
+    ]
+  }
+}
