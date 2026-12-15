@@ -32,7 +32,7 @@ An AI answer says “FY2025 revenue was **$1,421 million**” and cites page 2. 
 | --- | ---: | ---: |
 | Total revenue | 1,420 | 1,421 |
 
-With AnchorDoc 0.9.4 installed, run this from the repository root:
+With AnchorDoc 0.10.0 installed, run this from the repository root:
 
 ```bash
 anchordoc verify-claim benchmarks/numeric-spot-check/filing.pdf \
@@ -156,11 +156,26 @@ anchordoc query annual_report_10k.pdf \
   "What is FY2023 gross profit margin?" \
   --html report.html
 
-# 3. Audit a PDF against a JSON checklist (add --vision for scanned/chart PDFs)
+# 3. Audit a PDF against a JSON checklist (extractable text)
 anchordoc audit submission.pdf \
   --checklist examples/sample_checklist.json \
   --html audit_workbench.html
 ```
+
+### Follow up on missing evidence (v0.10.0 source checkout)
+
+A supplier states that they meet the acceptance requirements on page 1. Can the agent find the signed receipt? Run the [offline pair](examples/evidence_followup.py) from the repository root.
+
+```bash
+python3 examples/evidence_followup.py --out results/evidence
+```
+
+| Synthetic PDF | Pages read | Decision |
+|---|---|---|
+| Certificate, response and receipt | 1 → 3 | `pass` with two independently grounded quotes |
+| Same submission without the receipt | 1 | `needs_review` with the signed record still open |
+
+Open `complete.html` and `missing.html` to inspect the original pages. The demo scripts only the model responses. PDF parsing, page ranking, checks and rendering run locally. Use [the checklist](examples/evidence_checklist.json) with the model-backed `audit` command above. [Budgets, decision rules and limitations](docs/evidence-audit.md).
 
 ### Python SDK (5 Lines)
 
@@ -251,7 +266,7 @@ Beyond zero-index retrieval and deterministic claim verification, AnchorDoc's lo
 
 > *How does a long-document system know when the context it retrieved is truly sufficient to answer — and when it must read one more page before committing?*
 
-- **Current (`v0.9.4`)**: Zero-LLM AnchorMap, continuation-table expansion, conditional gap-followup (`B42`), zero-LLM cross-reference gap detection (`detect_unresolved_references`), tri-state visual gate (`stated | derivable | absent`), and cell-bound verification (`VERIFIED | PARTIALLY_VERIFIED | FAILED | UNVERIFIED`).
+- **Through `v0.9.4`**: Zero-LLM AnchorMap, continuation-table expansion, conditional gap-followup (`B42`), zero-LLM cross-reference gap detection (`detect_unresolved_references`), tri-state visual gate (`stated | derivable | absent`), and cell-bound verification (`VERIFIED | PARTIALLY_VERIFIED | FAILED | UNVERIFIED`).
 - **Next (`v1.0`)**: Closed-loop **sufficiency-driven reading** across arbitrary 100–600 page filings — unifying cross-reference gaps, missing comparative periods, and undefined adjusted-metric footnotes directly inside the core retriever + MCP tool loop.
 
 ---
@@ -265,7 +280,7 @@ If you use AnchorDoc or its reproducible benchmarks in your work, please cite vi
   author  = {Wu, HuiYang},
   title   = {AnchorDoc: Zero-Index-Cost Long-Document Context Engineering with Falsifiable Evidence Chains},
   year    = {2026},
-  version = {0.9.4},
+  version = {0.10.0},
   doi     = {10.5281/zenodo.24453580},
   url     = {https://github.com/ryanvii/AnchorDoc},
   license = {Apache-2.0}

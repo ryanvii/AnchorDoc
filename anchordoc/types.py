@@ -87,6 +87,8 @@ class ExtractedRequirement:
     sources: list[dict[str, str]] = field(default_factory=list)  # [{"sid": "s0001", "quote": "..."}]
     quote_verified: bool = False
     member_cids: list[str] = field(default_factory=list)
+    constraints: dict[str, str] = field(default_factory=dict)
+    checks: list[dict[str, Any]] | None = None
 
 
 @dataclass

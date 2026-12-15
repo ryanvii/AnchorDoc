@@ -78,6 +78,11 @@ def build_sample_filing_pdf(dest: Path) -> Path:
         ],
     ]
 
+    return write_text_pdf(dest, pages_lines)
+
+
+def write_text_pdf(dest: Path, pages_lines: list[list[str]]) -> Path:
+    """Write a synthetic Latin-1 PDF for offline regression fixtures."""
     objects: list[bytes] = []
 
     def add_obj(data: bytes) -> int:

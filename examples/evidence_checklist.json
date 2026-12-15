@@ -1,0 +1,15 @@
+{
+  "items": [
+    {
+      "id": "QA-1",
+      "title": "Delivery evidence",
+      "requirement": "Attach a quality certificate and a signed acceptance record.",
+      "mandatory": true,
+      "constraints": {"entity": "Acme Ltd", "product": "AX-1", "period": "FY2025"},
+      "checks": [
+        {"requirement": "Quality certificate", "material_required": true},
+        {"requirement": "Signed acceptance record", "material_required": true, "search_terms": ["handover receipt"]}
+      ]
+    }
+  ]
+}

@@ -14,6 +14,7 @@ from dataclasses import asdict
 from typing import Any
 
 from ..docbase.pdf_loader import PdfDocument
+from ..index import DocumentIndex
 from ..retrieve.router import Route
 from ..runtime.llm import LLMClient
 from ..runtime.text import localize_quote_pages, verify_quote
@@ -27,6 +28,7 @@ from .answer_contract import (
     unattested_terms,
 )
 from .calc import safe_calc
+from .compliance import audit_item, decide_compliance as decide_compliance
 
 _NA_ANSWERS = frozenset({"", "not answerable", "unanswerable", "n/a", "none", "not available", "cannot be determined"})
 
@@ -40,52 +42,6 @@ _VISUAL_CUE_RE = re.compile(
     r"maps?|icons?|axis|bars?|pie|slides?|screenshots?|people|persons)\b",
     re.I,
 )
-
-
-def decide_compliance(
-    facts: dict[str, Any],
-    quote_verified: bool,
-    mandatory: bool = True,
-) -> tuple[str, str]:
-    """Deterministic compliance truth table separating factual evidence from verdict rules.
-
-    Returns (status, rule_trace) where status in {'pass', 'fail', 'needs_review'}:
-    - Never emits 'pass' without verified textual/visual grounding.
-    - Distinguishes explicit material obligation vs general promise vs deferred promise.
-    - Maps mandatory violations to 'fail' and non-mandatory / ambiguous cases to 'needs_review'.
-    """
-    mat_req = bool(facts.get("material_required"))
-    offer = str(facts.get("offer_kind") or "none").strip().lower()
-    covered = bool(facts.get("covered"))
-    against = bool(facts.get("against"))
-    form_issue = bool(facts.get("form_issue"))
-
-    # Rule 1: Explicit contradiction / negative deviation
-    if against:
-        return ("fail" if mandatory else "needs_review"), "R1_EXPLICIT_VIOLATION"
-
-    # Rule 2: Declared not applicable backed by verified quote
-    if offer == "not_applicable":
-        return ("pass", "R2_VERIFIED_NOT_APPLICABLE") if quote_verified else ("needs_review", "R2B_UNVERIFIED_NA")
-
-    # Rule 3: Mandatory material missing or deferred to post-award
-    if mat_req and offer in {"promise_later", "promise_only", "none"}:
-        return ("fail" if mandatory else "needs_review"), f"R3_MISSING_REQUIRED_MATERIAL:{offer}"
-
-    # Rule 4: Signature/seal/form defect -> always escalate to human review
-    if form_issue:
-        return "needs_review", "R4_FORM_OR_SIGNATURE_REVIEW"
-
-    # Rule 5: Hard CiteOrDie gate — cannot pass without verified quote
-    if not quote_verified:
-        return "needs_review", "R5_UNVERIFIED_QUOTE_ESCALATED"
-
-    # Rule 6: Verified coverage
-    if covered and offer in {"material", "response"}:
-        return "pass", "R6_VERIFIED_COMPLIANT"
-
-    return "needs_review", "R7_CONSERVATIVE_REVIEW"
-
 
 
 def _as_bool(val: Any) -> bool:
@@ -386,50 +342,22 @@ class FactAdjudicator:
         mandatory: bool = True,
         *,
         route: Route = "navigate",
+        constraints: dict[str, str] | None = None,
+        checks: list[dict[str, Any]] | None = None,
+        max_rounds: int = 2,
+        max_extra_pages: int = 6,
+        index: DocumentIndex | None = None,
     ) -> AuditVerdict:
-        """Fact-decoupled compliance audit: LLM extracts structured facts -> decide_compliance() emits verdict."""
-        pages = list(candidate_pages) if route == "read_all" else candidate_pages[:6]
-        eff_cap = max(3600, 24000 // max(1, len(pages))) if route == "read_all" else 3600
-        ctx = "\n\n===\n\n".join(f"[Page {p}]\n{doc.page_text(p)[:eff_cap]}" for p in pages)
-        sys_p = (
-            "You are an objective compliance FACT EXTRACTOR. Rely ONLY on the provided requirement and pages. "
-            "Do NOT invent extra obligations not stated in the requirement. Return JSON only."
-        )
-        usr_p = (
-            f"Audit Item: {title}\n"
-            f"Requirement: {requirement}\n\n"
-            f"Candidate Evidence Pages:\n{ctx}\n\n"
-            "Extract objective facts:\n"
-            "1. material_required (bool): Does the requirement explicitly mandate attaching a specific certificate, report, screenshot, or proof document?\n"
-            "2. offer_kind (enum): 'material' | 'response' | 'promise_only' | 'promise_later' | 'not_applicable' | 'none'.\n"
-            "3. covered (bool): Does the evidence satisfy every explicit element of the requirement?\n"
-            "4. against (bool): Does the evidence explicitly contradict or negatively deviate from the requirement?\n"
-            "5. form_issue (bool): Is a required signature/seal/date field visibly blank or unverified?\n"
-            "6. verbatim_quote (str): Exact word-for-word substring from the strongest evidence page.\n"
-            "7. cited_pages ([int]): Physical page numbers supporting the facts.\n"
-            "8. reason (str): Concise factual explanation.\n"
-            'Return JSON: {"material_required":false,"offer_kind":"none","covered":false,"against":false,'
-            '"form_issue":false,"verbatim_quote":"","cited_pages":[],"reason":""}'
-        )
-        facts, _ = self.llm.chat_json("anchordoc_compliance_facts", sys_p, usr_p, max_tokens=360)
-        quote = str(facts.get("verbatim_quote") or "").strip()
-        cited = [int(p) for p in (facts.get("cited_pages") or []) if isinstance(p, (int, float)) and 1 <= int(p) <= doc.num_pages]
-        src_text = "\n".join(doc.page_text(p) for p in (cited or pages))
-        qv, _ = verify_quote(quote, src_text) if quote else (False, 0.0)
+        """Check explicit or automatically split obligations, then look for missing evidence.
 
-        status, rule_trace = decide_compliance(facts, quote_verified=qv, mandatory=mandatory)
-        return AuditVerdict(
-            item_id=item_id,
-            title=title,
-            status=status,
-            reason=str(facts.get("reason") or ""),
-            cited_pages=cited or pages[:1],
-            verbatim_quote=quote,
-            quote_verified=qv,
-            rule_trace=rule_trace,
-            facts=facts,
+        Budgets count extra rounds/pages after the first read. Set either to zero
+        to disable follow-up. Inspect meta["evidence"] for per-check citations.
+        """
+        return audit_item(
+            self.llm, doc, item_id, title, requirement, candidate_pages, mandatory,
+            read_all=route == "read_all", constraints=constraints, checks=checks,
+            max_rounds=max_rounds, max_extra_pages=max_extra_pages, index=index,
         )
-
 
     # ------------------------------------------------------------------
     # Prose NLI (v0.6: fact extraction -> deterministic truth table)

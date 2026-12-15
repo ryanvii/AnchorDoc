@@ -21,6 +21,25 @@ def export_json(verdicts: list[AuditVerdict], out_path: str | Path) -> Path:
     return p
 
 
+def _evidence_lines(v: AuditVerdict) -> list[str]:
+    evidence = v.meta.get("evidence")
+    if not isinstance(evidence, dict) or "rounds" not in evidence:
+        return []
+    lines = []
+    for record in evidence["checks"]:
+        pages = ", ".join(f"p.{p}" for p in record["pages"])
+        proof = f'{pages} “{record["quote"]}”' if pages else "No grounded quote"
+        note = f' — {record["reason"]}' if record["status"] != "pass" else ""
+        lines.append(f'{record["status"]} · {record["requirement"]} · {proof}{note}')
+    for step in evidence["rounds"]:
+        label = f'Follow-up {step["round"]}' if step["round"] else "Initial read"
+        lines.append(f'{label} · pages {step["pages"]} · open checks {step["missing"]}')
+    if evidence["excerpted_pages"]:
+        lines.append(f'Only excerpts read on pages {evidence["excerpted_pages"]}')
+    lines.append(f'Stopped · {evidence["stop_reason"]}')
+    return lines
+
+
 def export_markdown(verdicts: list[AuditVerdict], title: str = "AnchorDoc Audit Report") -> str:
     lines = [
         f"# {title}",
@@ -34,6 +53,11 @@ def export_markdown(verdicts: list[AuditVerdict], title: str = "AnchorDoc Audit 
         summary = (v.answer or v.reason or "").replace("\n", " ").replace("|", "\\|")[:140]
         t = v.title.replace("\n", " ").replace("|", "\\|")[:70]
         lines.append(f"| `{v.item_id}` | {t} | **{v.status}** | {pages} | {qv} | `{v.rule_trace}` {summary} |")
+    for v in verdicts:
+        detail = _evidence_lines(v)
+        if detail:
+            lines.extend(["", f"## {html.escape(v.title)}", ""])
+            lines.extend("- " + html.escape(row.replace("\n", " ")) for row in detail)
     return "\n".join(lines) + "\n"
 
 
@@ -79,7 +103,7 @@ def export_html(
             "abstain": "badge-warn",
         }.get(v.status, "badge-warn")
         page_btns = " ".join(
-            f'<button class="pg-btn" type="button" onclick="showPage({p}, {idx})">p.{p}</button>'
+            f'<button class="pg-btn" type="button" onclick="event.stopPropagation();showPage({p}, {idx})">p.{p}</button>'
             for p in (v.cited_pages or [])
         ) or '<span class="muted">No cited page</span>'
         q_html = (
@@ -88,6 +112,9 @@ def export_html(
             if v.verbatim_quote
             else ""
         )
+        detail = _evidence_lines(v)
+        if detail:
+            q_html = '<ul class="evidence">' + "".join(f"<li>{html.escape(s)}</li>" for s in detail) + "</ul>"
         calc_html = (
             f'<div class="calc">Python Calc: <code>{html.escape(v.formula)}</code> = <strong>{v.calc_value:.4f}</strong></div>'
             if v.formula and v.calc_value is not None
@@ -153,6 +180,8 @@ def export_html(
     .badge-warn {{ background: #fef3c7; color: #92400e; }}
     .pg-btn {{ background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; border-radius: 5px; padding: 1px 7px; font-size: 11.5px; cursor: pointer; font-weight: 600; }}
     .pg-btn:hover {{ background: #dbeafe; }}
+    .evidence {{ padding-left: 18px; font-size: 13px; overflow-wrap: anywhere; }}
+    .evidence li {{ margin-bottom: 5px; }}
     .reason {{ margin: 4px 0 8px; font-size: 14px; color: #334155; }}
     .calc {{ font-size: 12.5px; background: #eff6ff; color: #1e3a8a; padding: 5px 9px; border-radius: 6px; margin-bottom: 6px; }}
     .quote {{ margin: 6px 0 0; padding: 7px 10px; border-left: 3px solid #94a3b8; background: #f8fafc; font-size: 12.5px; color: #475569; }}

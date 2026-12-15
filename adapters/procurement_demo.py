@@ -33,6 +33,9 @@ class ProcurementAuditAdapter:
         submission_doc: PdfDocument,
         checklist: list[ExtractedRequirement],
         top_k: int = 5,
+        *,
+        max_rounds: int = 2,
+        max_extra_pages: int = 6,
     ) -> list[AuditVerdict]:
         retriever = AnchorRetriever(submission_doc, llm=self.llm)
         verdicts: list[AuditVerdict] = []
@@ -46,6 +49,12 @@ class ProcurementAuditAdapter:
                 requirement=item.requirement,
                 candidate_pages=trace.pages,
                 mandatory=(item.consequence_type == "mandatory"),
+                route=trace.route,  # type: ignore[arg-type]
+                index=retriever.index,
+                max_rounds=max_rounds,
+                max_extra_pages=max_extra_pages,
+                constraints=item.constraints,
+                checks=item.checks,
             )
             verdict.retrieval_trace = asdict(trace)
             verdicts.append(verdict)

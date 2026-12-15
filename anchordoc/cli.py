@@ -6,6 +6,7 @@ import json
 import sys
 from dataclasses import asdict
 from pathlib import Path
+from typing import Any
 
 from .adjudicate import FactAdjudicator
 from .docbase import PdfDocument
@@ -80,6 +81,13 @@ def cmd_query(args: argparse.Namespace) -> int:
     return 0
 
 
+def _budget(value: str) -> int:
+    number = int(value)
+    if number < 0:
+        raise argparse.ArgumentTypeError("budget must be non-negative")
+    return number
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
     """Audit a PDF against a JSON checklist and export JSON/Markdown/HTML reports."""
     doc = _load_doc(args.pdf, backend=args.backend, store_dir=args.store)
@@ -98,14 +106,22 @@ def cmd_audit(args: argparse.Namespace) -> int:
         item_id = str(item.get("id") or f"item_{i:02d}")
         title = str(item.get("title") or item_id)
         req = str(item.get("requirement") or title)
-        mandatory = bool(item.get("mandatory", True))
+        mandatory = item.get("mandatory", True)
+        if not isinstance(mandatory, bool):
+            raise ValueError(f"{item_id}: mandatory must be a JSON boolean")
         trace = retriever.retrieve(f"{title} {req}", top_k=args.top_k, route=args.route)
         v = adj.audit_compliance_item(
-            doc, item_id, title, req, trace.pages, mandatory=mandatory, route=trace.route  # type: ignore[arg-type]
+            doc, item_id, title, req, trace.pages, mandatory=mandatory, route=trace.route,  # type: ignore[arg-type]
+            constraints=item.get("constraints"), checks=item.get("checks"), index=retriever.index,
+            max_rounds=args.max_rounds, max_extra_pages=args.max_extra_pages,
         )
         v.retrieval_trace = asdict(trace)
         verdicts.append(v)
-        print(f"[{v.status.upper():12s}] {v.item_id} | {v.title} | pages={v.cited_pages} | qv={v.quote_verified}")
+        evidence = v.meta["evidence"]
+        print(f"[{v.status.upper():12s}] {v.item_id} | {v.title} | pages={v.cited_pages} | "
+              f"read={evidence['read_pages']} | stop={evidence['stop_reason']}")
+        for gap in evidence["missing"]:
+            print(f"  Unresolved: {gap}")
 
     if args.json:
         export_json(verdicts, args.json)
@@ -195,6 +211,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_a.add_argument("--checklist", required=True, help="Path to checklist JSON file.")
     p_a.add_argument("--top-k", type=int, default=5)
     p_a.add_argument("--route", default="auto", choices=["auto", "read_all", "full_pool", "navigate"])
+    p_a.add_argument("--max-rounds", type=_budget, default=2, help="Additional evidence reads per item (default 2).")
+    p_a.add_argument("--max-extra-pages", type=_budget, default=6, help="Total extra pages per item (default 6).")
     p_a.add_argument("--store", default="", help="Optional BundleStore directory.")
     p_a.add_argument("--backend", default="pypdfium2", choices=["pypdfium2", "pymupdf"])
     p_a.add_argument("--model", default="")

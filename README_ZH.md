@@ -32,7 +32,7 @@ AI 回答：“FY2025 营收为 **1,421 百万美元**”，并引用了第 2 �
 | --- | ---: | ---: |
 | Total revenue（总营收） | 1,420 | 1,421 |
 
-安装 AnchorDoc 0.9.4 后，在仓库根目录运行：
+安装 AnchorDoc 0.10.0 后，在仓库根目录运行：
 
 ```bash
 anchordoc verify-claim benchmarks/numeric-spot-check/filing.pdf \
@@ -196,11 +196,26 @@ export ANCHORDOC_LLM_KEY=sk-...
 
 anchordoc query annual_report_10k.pdf "What is FY2023 gross profit margin?" --html report.html
 
-# 3. 按 JSON 清单审计长 PDF（扫描件/纯图 PDF 加 --vision）
+# 3. 按 JSON 清单审计长 PDF（需可提取文字）
 anchordoc audit submission.pdf --checklist examples/sample_checklist.json --html audit_workbench.html
 ```
 
 ---
+
+## 缺证时继续找（v0.10.0 源码版）
+
+第 1 页写了“完全响应”，但要求的是签收记录。运行下面的[离线示例](examples/evidence_followup.py)，比较两份只差一份凭证的合成 PDF。
+
+```bash
+python3 examples/evidence_followup.py --out results/evidence
+```
+
+| 材料 | 实际阅读页码 | 结果 |
+|---|---|---|
+| 证书、文字响应、签收记录齐全 | 1 → 3 | `pass`，两条要求分别对应原文 |
+| 删去签收记录 | 1 | `needs_review`，明确列出仍待核实的签收记录 |
+
+打开输出目录下的 `complete.html` 和 `missing.html` 查看原页。示例用脚本模拟模型输出，PDF 解析、页面排序、引文核对和报告生成均实际运行。用自己的文件时，可在上面的 `audit` 命令中换用[示例清单](examples/evidence_checklist.json)，并按实际要求修改企业、产品、期间和证明材料。默认每条最多补查 2 轮、合计 6 页，支持 `--max-rounds` 和 `--max-extra-pages`。任一设为 0 即关闭审查后的补查。[规则和适用范围](docs/evidence-audit.md)
 
 ## 演进方向：证据充分性闭环（`v1.0`）
 
@@ -208,7 +223,7 @@ anchordoc audit submission.pdf --checklist examples/sample_checklist.json --html
 
 > *系统如何知道自己当前拿到的上下文已经足够回答问题？又在什么时候必须多读一页（例如去年的对照表、定义调整口径的附注、或未展开的扫描附件），从而修正最初看似合理的草稿答案？*
 
-- **当前版本（`v0.9.4`）**：已完成零 LLM 结构锚点图、续表自动扩展、条件缺口追问（`B42`）、零 LLM 跨页附注引用缺口检测（`detect_unresolved_references`）、三值视觉门禁（`stated | derivable | absent`）以及单元格级确定性核验（`VERIFIED | PARTIALLY_VERIFIED | FAILED | UNVERIFIED`）。
+- **截至 `v0.9.4`**：已完成零 LLM 结构锚点图、续表自动扩展、条件缺口追问（`B42`）、零 LLM 跨页附注引用缺口检测（`detect_unresolved_references`）、三值视觉门禁（`stated | derivable | absent`）以及单元格级确定性核验（`VERIFIED | PARTIALLY_VERIFIED | FAILED | UNVERIFIED`）。
 - **下一阶段（`v1.0`）**：把跨页附注引用、缺对比期与口径缺口检测全面接入通用检索主循环与 MCP 工具链，在任意 100–600 页真实长文档上实现端到端“拿不全就继续找，找全了再给可核对结论”的闭环阅读。
 
 ---
@@ -222,7 +237,7 @@ anchordoc audit submission.pdf --checklist examples/sample_checklist.json --html
   author  = {Wu, HuiYang},
   title   = {AnchorDoc: Zero-Index-Cost Long-Document Context Engineering with Falsifiable Evidence Chains},
   year    = {2026},
-  version = {0.9.4},
+  version = {0.10.0},
   doi     = {10.5281/zenodo.24453580},
   url     = {https://github.com/ryanvii/AnchorDoc},
   license = {Apache-2.0}
