@@ -135,6 +135,20 @@ def cmd_audit(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_audit_set(args: argparse.Namespace) -> int:
+    from .collection import run_manifest
+
+    llm = CachedLLM(cache_dir=args.cache_dir, model=args.model or None) if args.model_audit else None
+    result = run_manifest(Path(args.manifest), llm, top_k=args.top_k,
+                          max_rounds=args.max_rounds, max_extra_pages=args.max_extra_pages)
+    payload = json.dumps(result, ensure_ascii=False, indent=2)
+    if args.json:
+        Path(args.json).write_text(payload + "\n", encoding="utf-8")
+    else:
+        print(payload)
+    return 0
+
+
 def cmd_mcp(args: argparse.Namespace) -> int:
     """Start the zero-LLM 4-tool AnchorDoc MCP stdio server."""
     roots = args.root or [str(Path.cwd())]
@@ -221,6 +235,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_a.add_argument("--markdown", default="")
     p_a.add_argument("--html", default="")
     p_a.set_defaults(func=cmd_audit)
+
+    p_s = sub.add_parser("audit-set", help="Check a manifest of named PDFs and document-bound claims.")
+    p_s.add_argument("manifest")
+    p_s.add_argument("--model-audit", action="store_true", help="Allow model-backed text audits on these PDFs.")
+    p_s.add_argument("--model", default="")
+    p_s.add_argument("--cache-dir", default="./cache")
+    p_s.add_argument("--json", default="")
+    p_s.add_argument("--top-k", type=int, default=3)
+    p_s.add_argument("--max-rounds", type=_budget, default=2)
+    p_s.add_argument("--max-extra-pages", type=_budget, default=6)
+    p_s.set_defaults(func=cmd_audit_set)
 
     p_m = sub.add_parser("mcp", help="Run the zero-LLM 4-tool AnchorDoc MCP server over stdio.")
     p_m.add_argument("--root", action="append", default=[], help="Allowed root directory (may be specified multiple times).")

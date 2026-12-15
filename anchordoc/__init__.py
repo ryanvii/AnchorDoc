@@ -1,5 +1,6 @@
 """AnchorDoc: Zero-index-cost, vectorless verifiable document auditing engine."""
 from .adjudicate import FactAdjudicator, compare_duration_or_count, decide_compliance, safe_calc
+from .collection import DocumentSet
 from .context import DocContext
 from .docbase import PdfDocument, extract_docx_tables, resolve_table_rows
 from .extract import ContractExtractor
@@ -11,7 +12,7 @@ from .store import BundleStore, load_document
 from .types import AuditVerdict, ExtractedRequirement, PageCard, RetrievalTrace, SourceLine, SpanCard
 from .verify import detect_unresolved_references, parse_page_rows, verify_claim, verify_operand
 
-__version__ = "0.10.0"
+__version__ = "0.11.0.dev0"
 
 __all__ = [
     "__version__",
@@ -20,6 +21,7 @@ __all__ = [
     "BundleStore",
     "load_document",
     "DocContext",
+    "DocumentSet",
     "DocumentIndex",
     "SelectiveVisionIndexer",
     "SpanCardIndex",

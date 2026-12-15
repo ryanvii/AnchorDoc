@@ -217,6 +217,8 @@ python3 examples/evidence_followup.py --out results/evidence
 
 打开输出目录下的 `complete.html` 和 `missing.html` 查看原页。示例用脚本模拟模型输出，PDF 解析、页面排序、引文核对和报告生成均实际运行。用自己的文件时，可在上面的 `audit` 命令中换用[示例清单](examples/evidence_checklist.json)，并按实际要求修改企业、产品、期间和证明材料。默认每条最多补查 2 轮、合计 6 页，支持 `--max-rounds` 和 `--max-extra-pages`。任一设为 0 即关闭审查后的补查。[规则和适用范围](docs/evidence-audit.md)
 
+开发分支提供[多文档联合审查和跨文件复算](docs/multi-document.md)，并记录了[成对测试与跨库检索结果](benchmarks/COLLECTION.md)。
+
 ## 演进方向：证据充分性闭环（`v1.0`）
 
 在零建索引定位与确定性复算核验之上，AnchorDoc 长期围绕一个核心技术问题演进——**证据充分性（Evidence Sufficiency）**：
