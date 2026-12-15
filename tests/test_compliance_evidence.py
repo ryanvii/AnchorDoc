@@ -54,6 +54,47 @@ def test_response_does_not_replace_an_exhibit(kind):
     assert decide_compliance(facts(RESPONSE, offer_kind="response", material_required=False), True)[0] == "pass"
 
 
+@pytest.mark.parametrize(
+    "statement",
+    [
+        RESPONSE,
+        "Example Ltd confirms\ncompliance with all conditions.",
+        "我方郑重承诺完全满足证书要求。",
+    ],
+)
+def test_material_label_cannot_promote_a_declaration(statement):
+    result = audit(Replay(facts(statement)), [statement])
+    assert result.status == "needs_review" and result.quote_verified
+    assert result.rule_trace == "R3_DECLARATION_REQUIRES_EXHIBIT"
+    assert audit(Replay(facts(statement, material_required=False)), [statement]).status == "pass"
+
+
+def test_mixed_quote_does_not_transfer_scope_or_proof_between_sentences():
+    certificate = "Safety certificate issued to Example for Model-A in 2025."
+    response = "We fully comply with all requirements for Example and Model-B in 2026."
+    quote = certificate + " " + response
+
+    def check(requirement, product, year):
+        return audit(
+            Replay(facts(quote)),
+            [quote],
+            checks=[{"requirement": requirement, "material_required": True}],
+            constraints={"entity": "Example", "product": product, "period": year},
+        )
+
+    accepted = check("Safety certificate", "Model-A", "2025")
+    assert accepted.status == "pass" and accepted.verbatim_quote == certificate
+    assert check("Safety certificate", "Model-B", "2026").status == "needs_review"
+    assert check("Payment receipt", "Model-A", "2025").status == "needs_review"
+    quote = quote.replace("issued to", "was not issued to")
+    assert check("Safety certificate", "Model-A", "2025").status == "needs_review"
+
+
+def test_declaration_can_trigger_search_for_actual_exhibit():
+    result = audit(Replay(facts(RESPONSE), facts(CERT)), [RESPONSE, CERT], [1])
+    assert result.status == "pass" and result.cited_pages == [2]
+
+
 @pytest.mark.parametrize("cited", [[], [1], [2, 1], [999], None, "2"])
 def test_citation_is_recovered_from_the_actual_page(cited):
     v = audit(Replay(facts(cited_pages=cited)), ["Front cover", CERT])

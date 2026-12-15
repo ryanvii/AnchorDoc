@@ -13,6 +13,14 @@ from ..runtime.llm import LLMClient
 from ..runtime.text import tokenize, verify_quote
 from ..types import AuditVerdict
 
+# A literal compliance statement can be copied perfectly and still be a
+# declaration. This is a review trigger only, never proof of noncompliance.
+_DECLARATION = re.compile(
+    r"\b(?:confirm|declare|affirm|attest|pledge)s?\s+(?:to\s+)?(?:full\s+)?compliance\b"
+    r"|\b(?:we|i|the bidder|the supplier)\s+(?:hereby\s+)?(?:fully\s+)?compl(?:y|ies)\b"
+    r"|(?:我方|我司|本公司|投标人|供应商)(?:在此|郑重|特此)?(?:承诺|声明|确认|完全响应|完全满足)"
+)
+
 
 def _flag(value: Any) -> bool | None:
     if isinstance(value, bool):
@@ -46,6 +54,8 @@ def decide_compliance(
         return ("fail" if mandatory else "needs_review"), "R3_MISSING_REQUIRED_MATERIAL:promise_later"
     if material and offer != "material":
         return "needs_review", "R3_REQUIRED_MATERIAL_UNVERIFIED"
+    if material and _DECLARATION.search(_normalize(str(facts.get("verbatim_quote") or ""))):
+        return "needs_review", "R3_DECLARATION_REQUIRES_EXHIBIT"
     if _flag(facts.get("covered")) is True:
         if offer == "not_applicable":
             return "pass", "R2_VERIFIED_NOT_APPLICABLE"
@@ -81,7 +91,9 @@ def _ground(row: dict, check: dict, excerpts: dict[int, str], mandatory: bool) -
     raw = row.get("verbatim_quote")
     quote = raw.strip() if isinstance(raw, str) else ""
     # Never trust generated page IDs or join fragments across page boundaries.
-    hits = [p for p, text in excerpts.items() if quote and verify_quote(quote, text)[0] and _contains(text, quote)]
+    hits = [
+        p for p, text in excerpts.items() if quote and verify_quote(quote, text)[0] and _contains(text, quote)
+    ]
     facts = dict(row, cited_pages=hits, verbatim_quote=quote if hits else "")
     # Keep material obligations fixed across rounds, even if later replies omit them.
     extracted = _flag(row.get("material_required"))
@@ -90,6 +102,28 @@ def _ground(row: dict, check: dict, excerpts: dict[int, str], mandatory: bool) -
     facts["material_required"] = check["material_required"]
 
     status, rule = decide_compliance(facts, bool(hits), mandatory)
+    if rule == "R3_DECLARATION_REQUIRES_EXHIBIT":
+        # A reader may have copied a separate declaration after a genuine
+        # issuance sentence. Check the shorter span on the same physical page.
+        for sentence in re.split(r"(?<=[.!?。！？])\s+|\n+", quote):
+            sentence = sentence.strip()
+            if (
+                _DECLARATION.search(_normalize(sentence))
+                or not re.match(
+                    re.escape(_normalize(check["requirement"])) + r"(?: (?:issued|awarded) to\b|颁发给|签发给)",
+                    _normalize(sentence),
+                )
+                or not all(_contains(sentence, v) for v in check["constraints"].values())
+            ):
+                continue
+            pages = [
+                p for p in hits if verify_quote(sentence, excerpts[p])[0] and _contains(excerpts[p], sentence)
+            ]
+            if pages:
+                hits, quote = pages, sentence
+                facts.update(verbatim_quote=quote, cited_pages=hits)
+                status, rule = decide_compliance(facts, True, mandatory)
+                break
     missing = [key for key, value in check["constraints"].items() if not _contains(quote, value)]
     if hits and missing:
         status, rule = "needs_review", "R8_SCOPE_UNVERIFIED"
@@ -103,6 +137,7 @@ def _ground(row: dict, check: dict, excerpts: dict[int, str], mandatory: bool) -
             "R1_EXPLICIT_VIOLATION": "Conflicting evidence",
             "R4_FORM_OR_SIGNATURE_REVIEW": "Form or signature requires review",
             "R7_INCOMPLETE_FACTS": "Incomplete or invalid extracted facts",
+            "R3_DECLARATION_REQUIRES_EXHIBIT": "Declaration requires separate exhibit evidence",
         }.get(rule, "Evidence incomplete")
     else:
         reason = {
@@ -214,7 +249,9 @@ def _plan(requirement: str, scope: dict, data: dict) -> list[dict]:
         if type(row.get("id")) is not int or row["id"] != i:
             raise ValueError("Expected consecutive check IDs")
         inferred = _constraints(row.get("constraints"))
-        if any(scope.get(key) != value and not _contains(requirement, value) for key, value in inferred.items()):
+        if any(
+            scope.get(key) != value and not _contains(requirement, value) for key, value in inferred.items()
+        ):
             raise ValueError("Scope absent from requirement")
         plan.append(_check(i, {"requirement": row.get("requirement"), "constraints": inferred}, scope))
     if compact("".join(c["requirement"] for c in plan)) != compact(requirement):
