@@ -18,6 +18,7 @@ from typing import Any, Sequence
 from .adjudicate.calc import safe_calc
 from .docbase.pdf_loader import PdfDocument
 from .index.anchor_map import DocumentIndex, _NOTE_RE, _STMT_RE
+from .index.budget import outline_pages, spread
 from .retrieve.pipeline import AnchorRetriever
 from .retrieve.router import plan_route, profile_document
 from .runtime.text import estimate_tokens, localize_quote_pages, tokenize, verify_quote
@@ -201,7 +202,7 @@ class DocContext:
         raw_items: list[dict[str, Any]] = []
         for p in range(lo, hi + 1):
             tier = self._page_tier(p)
-            if tier > max_tier:
+            if tier > max_tier and p not in self.index.bookmarks:
                 continue
             c = self.index.cards[p - 1]
             entry: dict[str, Any] = {
@@ -211,14 +212,18 @@ class DocContext:
                 "title": self._page_title(p),
                 "tags": self._page_tags(p),
             }
+            if p in self.index.bookmarks:
+                level, title = self.index.bookmarks[p]
+                entry["level"] = level
+                if title not in entry["title"]:
+                    entry["title"] = (title + " | " + entry["title"])[:110]
             if c.subheadings:
                 entry["subheadings"] = list(c.subheadings)
             raw_items.append(entry)
 
         if not raw_items and self.doc.num_pages > 0:
             # Uniformly sample anchor pages when no headings match tier cutoff
-            step = max(1, (hi - lo + 1) // min(max_items, max(1, hi - lo + 1)))
-            for p in range(lo, hi + 1, step):
+            for p in range(lo, hi + 1):
                 c = self.index.cards[p - 1]
                 raw_items.append({
                     "p": p,
@@ -228,24 +233,27 @@ class DocContext:
                     "tags": self._page_tags(p),
                 })
 
-        items: list[dict[str, Any]] = []
-        used_tok = 90  # header overhead
-        truncated = False
-        for it in raw_items:
-            if len(items) >= max_items:
-                truncated = True
-                break
+        by_page = {it["p"]: it for it in raw_items}
+        costs = {}
+        ranks = {}
+        for p, it in by_page.items():
             sub_txt = " ".join(it.get("subheadings") or [])
-            cost = estimate_tokens(f"{it['p']} {it['label']} {it['title']} {sub_txt} {' '.join(it['tags'])}") + 10
-            if used_tok + cost > MAX_OUTLINE_TOKENS and items:
-                truncated = True
-                break
-            items.append(it)
-            used_tok += cost
-
-        next_cursor = None
-        if truncated and items and items[-1]["p"] < hi:
-            next_cursor = {"page_range": [items[-1]["p"] + 1, hi], "depth": depth}
+            costs[p] = estimate_tokens(f"{p} {it['label']} {it['title']} {sub_txt} {' '.join(it['tags'])}") + 10
+            ranks[p] = self.index.outline_priority(p, it["tier"])
+        selected = outline_pages(ranks, max_items, costs=costs, budget=MAX_OUTLINE_TOKENS - 90)
+        items = [by_page[p] for p in selected]
+        used_tok = 90 + sum(costs[p] for p in selected)
+        truncated = len(selected) < len(raw_items)
+        # Samples may include the last page. Point to the first skipped gap,
+        # not the page after the last anchor.
+        # Expose all disjoint gaps so callers can visit the remaining anchors.
+        gaps = []
+        start = lo
+        for end in [*selected, hi + 1]:
+            if start < end and any(p in by_page for p in range(start, end)):
+                gaps.append([start, end - 1])
+            start = end + 1
+        next_cursor = {"page_range": gaps[0], "depth": depth} if gaps and items else None
 
         printed_vals = [self.printed_map[p] for p in range(lo, hi + 1) if p in self.printed_map]
         printed_range = f"{printed_vals[0]}..{printed_vals[-1]}" if printed_vals else f"{lo}..{hi}"
@@ -264,6 +272,7 @@ class DocContext:
             "est_tokens": used_tok,
             "truncated": truncated,
             "next": next_cursor,
+            "remaining_ranges": gaps,
         }
 
     # ------------------------------------------------------------------
@@ -282,7 +291,7 @@ class DocContext:
         lo, hi = _clamp_range(page_range, self.doc.num_pages)
         allowed = set(range(lo, hi + 1))
 
-        page_refs = [p for p in self.index.resolve_page_refs(query) if p in allowed]
+        page_refs = self.index.resolve_page_refs(query, max_pages=k, bounds=(lo, hi))
         stmt_hits = self._statement_intent_pages(query, allowed)
         if page_range is not None:
             lex = self.index.demote_toc(self.index.rank_pages_subset(query, sorted(allowed), top_k=max(k * 2, 10)))
@@ -291,7 +300,7 @@ class DocContext:
 
         reasons: dict[int, list[str]] = {}
         ordered: list[int] = []
-        for p in page_refs[:2]:
+        for p in page_refs:
             reasons.setdefault(p, []).append("page_ref")
             if p not in ordered:
                 ordered.append(p)
@@ -320,15 +329,14 @@ class DocContext:
         hits: list[dict[str, Any]] = []
         used_tok = 50
         truncated = False
+        costs = {}
         for p in ordered[:k]:
             raw_snip = self.retriever._page_snippet(p, weights, budget_chars=snippet_chars, win_chars=min(280, snippet_chars))
             # Strip redundant header line since we return structured fields
             body = "\n".join(raw_snip.splitlines()[1:]).strip()[:snippet_chars]
             title = self._page_title(p)
             cost = estimate_tokens(body) + estimate_tokens(title) + 24
-            if used_tok + cost > MAX_LOCATE_TOKENS and hits:
-                truncated = True
-                break
+            costs[p] = cost
             hits.append({
                 "p": p,
                 "label": self.printed_map.get(p, str(p)),
@@ -336,7 +344,15 @@ class DocContext:
                 "snippet": body,
                 "why": reasons.get(p, ["lexical"]),
             })
-            used_tok += cost
+        # If snippets exhaust the token cap, resample explicit page spans
+        # before dropping their tail. Preserve lexical rank for other hits.
+        for slots in range(len(hits), 0, -1):
+            sample = spread(hits[:len(page_refs)], slots) if slots < len(page_refs) else hits[:slots]
+            cost = sum(costs[h["p"]] for h in sample)
+            if used_tok + cost <= MAX_LOCATE_TOKENS:
+                hits = sample
+                used_tok += cost
+                break
 
         if len(ordered) > len(hits) and len(hits) < k:
             truncated = True

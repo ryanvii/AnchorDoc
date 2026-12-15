@@ -89,6 +89,25 @@ class PdfDocument:
                         page.close()
                     except Exception:
                         pages.append("")
+                # PDFium levels and destinations are zero-based. A malformed
+                # optional bookmark must not discard readable page text.
+                toc = []
+                try:
+                    for bookmark in pdf.get_toc():
+                        try:
+                            if hasattr(bookmark, "get_dest"):
+                                dest = bookmark.get_dest()
+                                page_index = dest.get_index() if dest is not None else None
+                                title = bookmark.get_title()
+                            else:  # Older PDFium helpers expose outline records.
+                                page_index, title = bookmark.page_index, bookmark.title
+                            title = " ".join(title.split())
+                            if title and page_index is not None and 0 <= page_index < len(pages):
+                                toc.append((bookmark.level + 1, title, page_index + 1))
+                        except (AttributeError, TypeError, ValueError, pdfium.PdfiumError):
+                            continue
+                except (AttributeError, ValueError, pdfium.PdfiumError):
+                    pass
                 # /PageLabels is optional; older pypdfium2 builds may lack get_page_label.
                 getter = getattr(pdf, "get_page_label", None)
                 if callable(getter):
@@ -99,7 +118,7 @@ class PdfDocument:
                             labels.append("")
             finally:
                 pdf.close()
-        return cls(path=p, pages=pages, toc_bookmarks=[], backend="pypdfium2",
+        return cls(path=p, pages=pages, toc_bookmarks=toc, backend="pypdfium2",
                    page_labels=_clean_labels(labels, len(pages)))
 
     def render_page_png_b64(self, page_num: int, scale: float = 1.5) -> str:

@@ -34,6 +34,8 @@ def _evidence_lines(v: AuditVerdict) -> list[str]:
     for step in evidence["rounds"]:
         label = f'Follow-up {step["round"]}' if step["round"] else "Initial read"
         lines.append(f'{label} · pages {step["pages"]} · open checks {step["missing"]}')
+    if evidence.get("visual_review_pages"):
+        lines.append(f'Visual review pending (possible scans) · pages {evidence["visual_review_pages"]}')
     if evidence["excerpted_pages"]:
         lines.append(f'Only excerpts read on pages {evidence["excerpted_pages"]}')
     lines.append(f'Stopped · {evidence["stop_reason"]}')

@@ -9,7 +9,7 @@ authors:
 repository-code: "https://github.com/ryanvii/AnchorDoc"
 url: "https://github.com/ryanvii/AnchorDoc"
 license: Apache-2.0
-version: "0.10.0"
+version: "0.11.0"
 doi: "10.5281/zenodo.24453580"
 date-released: "2026-12-15"
 keywords:

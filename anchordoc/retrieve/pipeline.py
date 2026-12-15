@@ -22,6 +22,7 @@ from typing import Literal
 
 from ..docbase.pdf_loader import PdfDocument
 from ..index.anchor_map import DocumentIndex
+from ..index.budget import spread
 from ..index.spancard import SpanCardIndex
 from ..runtime.llm import LLMClient
 from ..runtime.text import rrf, tokenize
@@ -271,7 +272,7 @@ class AnchorRetriever:
         toc_pgs = self.index.find_printed_toc_pages()
         trace.g7_toc_pages = toc_pgs
 
-        page_refs = self.index.resolve_page_refs(query)
+        page_refs = self.index.resolve_page_refs(query, max_pages=top_k)
         if page_refs:
             trace.layers["page_refs"] = list(page_refs)
 
@@ -301,8 +302,8 @@ class AnchorRetriever:
         if self.llm is None:
             rrf_pages = self._lexical(query, max(top_k, 10))
             trace.layers["pagecard_rrf"] = list(rrf_pages[:top_k])
-            order = _dedup(page_refs[:2] + rrf_pages)
-            trace.pages = self._finalize(order, top_k, protected=set(page_refs[:2]), llm_chosen=set())
+            order = _dedup(page_refs + rrf_pages)
+            trace.pages = self._finalize(order, top_k, protected=set(page_refs), llm_chosen=set())
             return trace
 
         # Layer 1 (C3): Query Expansion + Dual BM25-RRF
@@ -368,16 +369,17 @@ class AnchorRetriever:
                         isinstance(x, (int, float)) and not isinstance(x, bool) for x in rg
                     ):
                         a = max(1, int(rg[0]))
-                        b = min(self.doc.num_pages, max(a, int(rg[1])), a + 20)
-                        for p in range(a, b + 1):
+                        b = min(self.doc.num_pages, max(a, int(rg[1])))
+                        for p in spread(range(a, b + 1), 21):
                             if p not in range_pages:
                                 range_pages.append(p)
                 if range_pages:
+                    trace.layers["anchor_range_pool"] = list(range_pages)
                     range_ranked = self.index.demote_toc(self.index.rank_pages_subset(q_exp, range_pages, top_k=6))
                     trace.layers["anchor_range"] = list(range_ranked)
 
             # Layer 3: Query-aware Locator pool (lexical ∪ nav ∪ page refs ∪ table continuations)
-            refs_in_pool = page_refs[:4]
+            refs_in_pool = spread(page_refs, 4)
             seed = rrf(refs_in_pool, direct_pages, cand_rrf[:8], range_ranked, k=30)
             cont: list[int] = []
             for p in seed[:3]:
