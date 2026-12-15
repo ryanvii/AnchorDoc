@@ -87,3 +87,24 @@ def test_cli_and_mcp_reject_nearby_cells(filing, capsys):
     assert report["verdict"] == "FAILED"
     report = app.call_tool("doc_verify", {"path": str(filing), "cited_pages": [2], "formula": "1201"})
     assert not report["operands_grounded"]
+
+
+@pytest.mark.parametrize(
+    "header,expected",
+    [
+        ("Years ended\nSeptember 29,\n2018\nSeptember 30,\n2017\nSeptember 24,\n2016", True),
+        ("Fiscal years ended\n2018\n2017\n2016", True),
+        ("", False),
+        ("Years ended\n2018\n2018\n2017", False),
+    ],
+)
+def test_stacked_years_and_missing_period(header, expected):
+    doc = PdfDocument.from_pages([f"(in millions)\n{header}\nNet sales $ 265,595 $ 229,234 $ 215,639"])
+    op = dict(row_label="Net sales", period="FY2018", unit="million", page=1, value=265595)
+    result = verify_claim(doc, operands=[op])
+    assert result["verified"] is expected
+    wrong = verify_claim(doc, operands=[dict(op, value=229234)])
+    assert not wrong["verified"]
+    assert ("PERIOD_MISMATCH" if expected else "PERIOD_UNBOUND") in wrong["error_codes"]
+    if expected:
+        assert result["operands"][0]["line_anchor"] == f"p1:L{len(header.splitlines()) + 2:02d}"

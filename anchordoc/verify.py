@@ -235,9 +235,30 @@ class ParsedRow:
     table_unit: tuple[str, float] | None
 
 
+def _fold_year_headers(lines: list[str]) -> None:
+    """Fold consecutive date columns below 'Years ended', preserving physical line IDs."""
+    for i, line in enumerate(lines):
+        if not re.fullmatch(r"(?:fiscal\s+)?years?\s+ended\s*:?", line.strip(), re.I):
+            continue
+        years = []
+        end = i + 1
+        for j in range(i + 1, min(i + 19, len(lines))):
+            cell = lines[j].strip()
+            if not cell or re.fullmatch(r"[A-Za-z]{3,9}\.?\s+\d{1,2},", cell):
+                continue
+            match = re.fullmatch(r"(?:[A-Za-z]{3,9}\.?\s+\d{1,2},\s*|FY\s*)?((?:19|20)\d{2})", cell, re.I)
+            if not match:
+                break
+            years.append(match[1])
+            end = j + 1
+        if len(years) >= 2 and len(set(years)) == len(years):
+            lines[i:end] = [" ".join(years)] + [""] * (end - i - 1)
+
+
 def parse_page_rows(page: int, page_text: str) -> list[ParsedRow]:
     """Parse text lines on a page into structured row candidates with active column periods."""
     lines = (page_text or "").splitlines()
+    _fold_year_headers(lines)
     active_periods: list[str] = []
     active_unit = None
     saw_table_values = False
@@ -432,6 +453,12 @@ def verify_operand(
 
         target_vals: list[tuple[float, bool, str]] = row.values
         other_period_vals: list[tuple[str, float]] = []
+        if period and not row.periods:
+            if any(_same_number(v, val) for v, _, _ in row.values):
+                if best_diag is None or best_diag[0] < 85:
+                    best_diag = (85, "PERIOD_UNBOUND",
+                                 f"No period heading binds {period} to p{row.page}:L{row.line_no:02d}.", row)
+            continue
         if period and row.periods:
             if period in row.periods:
                 period_idx = row.periods.index(period)
