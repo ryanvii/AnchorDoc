@@ -1,6 +1,6 @@
 # Cross-file retrieval and paired evidence experiments
 
-Development snapshot, 2026-12-15. These measure two different tasks. Neither run used a model API.
+Development snapshot, 2026-12-15. This page covers page selection and deterministic fixture checks. For the local model, see [reader accuracy, citations and paired checks](READERS.md).
 
 ## Retrieval across the FinanceBench collection
 
@@ -9,11 +9,21 @@ The local FinanceBench distribution contained 150 questions, 84 PDFs and 12,013 
 | Method | Correct file | At least one gold page | All gold pages | All gold on multi-page subset |
 |---|---:|---:|---:|---:|
 | Page BM25 | 62/150 | 15/150 | 15/150 | 0/35 |
+| BGE small English v1.5, one vector per page | 122/150 | 52/150 | 42/150 | 3/35 |
 | Page BM25 + page cards | 51/150 | 18/150 | 14/150 | 0/35 |
-| Page BM25 + ID bonus | 136/150 | 49/150 | **41/150** | 1/35 |
-| Page BM25 + page cards + ID bonus | 134/150 | **53/150** | 39/150 | 2/35 |
+| Page BM25 + ID bonus | 136/150 | 49/150 | 41/150 | 1/35 |
+| Page BM25 + page cards + ID bonus (`collection`) | 134/150 | 53/150 | 39/150 | 2/35 |
+| Filing and statement routing (`auto`) | 141/150 | 99/150 | 97/150 | 28/35 |
 
-The ID bonus rewards a document identifier fragment matching a query phrase and years occurring in the question. The cards include headings, structural cues and the document ID as a section root. Filename conventions strongly affect this experiment. The two ID-boosted runs both found every page for 33 questions. Cards gained six questions and lost eight. Full evidence coverage remains poor on multi-page questions.
+The ID bonus rewards a document identifier fragment matching a query phrase and years occurring in the question. The cards include headings, structural cues and the document ID as a section root. Auto uses the same lexical scores, prioritizes named filings using issuer and period cues, and looks for complementary income, balance sheet and cash flow pages. A continuation with the same heading can occupy another slot. No gold document ID enters the search.
+
+**Development set.** We examined failures on these same questions when designing the routing rules. Filename conventions and English statement layouts strongly affect this result. The gain is an in-sample observation. Test on other issuers and differently named files before relying on these counts. The collection and auto runs agreed on 36 complete recoveries. Auto recovered 61 additional questions and lost three. The table below lists all three regressions, with physical pages from the correct document only.
+
+| Question ID suffix | File | Required | Returned from that file |
+|---|---|---:|---|
+| 01930 | AMCOR_2023Q4_EARNINGS | 10 | 3 |
+| 00724 | Pfizer_2023Q2_10Q | 38 | 8, 49, 37, 13, 46 |
+| 00606 | ULTABEAUTY_2023Q4_EARNINGS | 2 | 1 |
 
 This is a retrieval-only extension of FinanceBench. Earlier single-filing tests were given the target PDF. Here the candidate pool is the entire collection. We did not run the subsequent model reader, evaluate generated answers or measure a production workload.
 
@@ -21,7 +31,11 @@ Use a local FinanceBench directory containing `financebench_merged.jsonl` and `f
 
 ```sh
 python3 benchmarks/run_collection_retrieval.py --data data --out results/collection.json
+python3 benchmarks/run_collection_retrieval.py --data data --auto-only --out results/auto.json
+python3 benchmarks/run_collection_retrieval.py --data data --dense-cache results/vectors --out results/bge.json
 ```
+
+The optional dense run uses FastEmbed 0.9.1 with `BAAI/bge-small-en-v1.5`. It embeds each complete page string once with the encoder's default truncation, ranks by cosine similarity, and uses no document ID bonus, chunk overlap or reranker. The weights may require a download. Compare this baseline with plain page BM25 for text-only inputs. Auto also benefits from metadata and financial statement cues. A different chunking policy, metadata filter or reranker could change the results. All runs used the same 150 question IDs, documents and gold pages.
 
 ## Paired PDF checks
 
@@ -40,4 +54,4 @@ Nine distinct synthetic cases form eight overlapping pairs. The complete example
 
 All four had zero false passes on these fixtures. The top-three run left the explicit contradiction unresolved. The extra query found it by using a synonym for the proof. Non-matching pages are excluded from ranked results. The all-pages count is dominated by one long synthetic attachment. Token estimates count evidence text only, excluding instructions and completions. They cannot be used as billing or accuracy estimates for an LLM.
 
-The optional `--live` switch sends synthetic prompts to the configured provider, may incur charges and records usage and cache statistics per case. Use a separate output directory for each run. A live model comparison against dense retrieval and official PageIndex remains open. See [manifest format and boundaries](../docs/multi-document.md).
+The optional `--live` switch sends synthetic prompts to the configured provider, may incur charges and records usage and cache statistics per case. Add `--bounded-only` to skip full text. Use a separate output directory for each run. See the [manifest format and boundaries](../docs/multi-document.md).
