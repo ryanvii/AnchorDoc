@@ -2,7 +2,7 @@
 
 # ⚓ AnchorDoc
 
-**让 AI Agent 按问题读长文档，找到回答所需的跨页证据并核验答案**
+**让 AI Agent 在长 PDF 中找到证据，回到原页核对答案。**
 
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![CI](https://github.com/ryanvii/AnchorDoc/actions/workflows/ci.yml/badge.svg)](https://github.com/ryanvii/AnchorDoc/actions/workflows/ci.yml)
@@ -22,7 +22,21 @@
 
 ---
 
-**AnchorDoc** 让 AI Agent 按问题读长文档，找到回答所需的证据。它利用目录、页码和表格定位相关内容，在证据不足时继续查找，并让答案里的引文和计算可以回到原文核对。
+**AnchorDoc** 在本地解析带文字层的 PDF，保留原文页码和位置。Agent 可以从目录找到相关章节，沿附注跨页检索，再回到具体行核对引文、年份和金额。需要编辑时，可用 [Restore 实验模块](#restore) 导出 Word，并在配套 JSON 中查看原文坐标。
+
+```mermaid
+flowchart TD
+    A["AnchorDoc<br/>零 LLM 文档结构解析"] --> B["原文锚点<br/>PDF 页码与文字位置"]
+    B --> N["Navigate · 导航<br/>目录与页码"]
+    B --> R["Retrieve · 检索<br/>跨页证据"]
+    B --> V["Verify · 核验<br/>引文与计算"]
+    B -.-> D["Restore · 还原<br/>可选实验模块"]
+    D --> O["Word + JSON"]
+    classDef optional stroke-dasharray:5 3
+    class D,O optional
+```
+
+结构解析、按词检索、确定性核验和文档还原无需调用大模型。生成式问答和视觉识别可单独接入模型。
 
 ### 页码引对了，年份却抄错了
 
@@ -32,7 +46,7 @@ AI 回答：“FY2025 营收为 **1,421 百万美元**”，并引用了第 2 �
 | --- | ---: | ---: |
 | Total revenue（总营收） | 1,420 | 1,421 |
 
-安装 AnchorDoc 0.11.0 后，在仓库根目录运行：
+安装 AnchorDoc 0.12.0 后，在仓库根目录运行：
 
 ```bash
 anchordoc verify-claim benchmarks/numeric-spot-check/filing.pdf \
@@ -61,7 +75,25 @@ python3 examples/quickstart_verify.py
 
 > **完整 1080p 高清演示视频**：[中文 1080p 演示视频 (MP4)](https://github.com/ryanvii/AnchorDoc/releases/download/v0.9.1/anchordoc_launch_zh.mp4) · [English 1080p Demo (MP4)](https://github.com/ryanvii/AnchorDoc/releases/download/v0.9.1/anchordoc_launch_en.mp4)
 
-![AnchorDoc 架构图](assets/architecture.svg)
+### Restore
+
+**v0.12.0 新增的可选实验模块。** 安装 Restore 后，可将带文字层的 PDF 还原为可编辑的 Word 和带原文坐标的 JSON。请选择尚未创建的输出目录。
+
+```bash
+python3 -m pip install 'anchordoc[restore]>=0.12.0'
+python3 -m anchordoc.restore input.pdf results/my-document
+```
+
+要复现仓库里的财报示例，在仓库根目录运行以下命令。
+
+```bash
+python3 -m pip install -e '.[restore]'
+python3 examples/restore_and_trace.py results/filing
+```
+
+[示例](examples/restore_and_trace.py) 把年份错位示例中的[三页财报](benchmarks/numeric-spot-check/filing.pdf)还原为 `restored.docx`，用 `model.json` 保留原文位置，并将还原警告写入 `report.json`。它从 JSON 读取原始页的文字，通过 `DocContext` 找回 `p2:L05`。核验 FY2025 营收时，`1,421` 触发 `PERIOD_MISMATCH`，`1,420` 通过该项取数核验。Word 重新分页后，锚点仍指向 PDF 第 2 页。
+
+扫描件需先做 OCR，复杂宽表可能退回普通段落。Restore 通过 Python 或命令行使用，不改变现有 MCP 工具。可选依赖包括 PyMuPDF、python-docx 和 lxml。[第三方代码说明](THIRD_PARTY/README.md) · [还原原理、边界与实测](docs/restore-experiment.md) · [检索与核验架构](assets/architecture.svg)
 
 ---
 
@@ -202,7 +234,7 @@ anchordoc audit submission.pdf --checklist examples/sample_checklist.json --html
 
 ---
 
-## 缺证时继续找（v0.11.0 源码版）
+## 缺证时继续找（源码示例）
 
 第 1 页写了“完全响应”，但要求的是签收记录。运行下面的[离线示例](examples/evidence_followup.py)，比较两份只差一份凭证的合成 PDF。
 
@@ -242,7 +274,7 @@ python3 examples/evidence_followup.py --out results/evidence
   author  = {Wu, HuiYang},
   title   = {AnchorDoc: Zero-Index-Cost Long-Document Context Engineering with Falsifiable Evidence Chains},
   year    = {2026},
-  version = {0.11.0},
+  version = {0.12.0},
   doi     = {10.5281/zenodo.24453580},
   url     = {https://github.com/ryanvii/AnchorDoc},
   license = {Apache-2.0}
