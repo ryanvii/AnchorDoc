@@ -3,6 +3,21 @@
 import re
 
 
+def ruled_tables(page, **options):
+    """Reserve unruled text for the source-aware stream detector.
+
+    With the layout extension installed, PyMuPDF can synthesize tables
+    even when the caller requests strict lines. Older builds predate the
+    layout keyword and only implement the geometry pass.
+    """
+    try:
+        return page.find_tables(use_layout=False, **options)
+    except TypeError as exc:
+        if "unexpected keyword argument 'use_layout'" not in str(exc):
+            raise
+        return page.find_tables(**options)
+
+
 def clipped_bottom(page, drawings, tables, audit):
     h, w = page.rect.height, page.rect.width
     # Never use filled rectangles as edges. Require a real off-sheet horizontal
@@ -34,8 +49,8 @@ def clipped_bottom(page, drawings, tables, audit):
             r.height < 1.2 and abs(r.x0 - a) < 2 and abs(r.x1 - b) < 2 and r.y0 < h - 18 for r in strokes
         ):
             continue
-        retry = page.find_tables(
-            horizontal_strategy="lines_strict", add_lines=[((a, h - 0.1), (b, h - 0.1))]
+        retry = ruled_tables(
+            page, horizontal_strategy="lines_strict", add_lines=[((a, h - 0.1), (b, h - 0.1))]
         )
         for alt in retry.tables:
             x, y, x2, y2 = alt.bbox

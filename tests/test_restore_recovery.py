@@ -144,3 +144,17 @@ def test_restore_and_trace_example(tmp_path):
     assert correct["verdict"] == "VERIFIED"
     assert wrong["operands"][0]["line_anchor"] == correct["operands"][0]["line_anchor"] == "p2:L05"
     assert docx.Document(output / "restored.docx").paragraphs
+
+
+def test_ruled_tables_disable_implicit_layout_and_support_legacy_api():
+    from anchordoc.restore.boundary import ruled_tables
+
+    def current(*, use_layout=True, horizontal_strategy):
+        return use_layout, horizontal_strategy
+
+    def legacy(*, horizontal_strategy):
+        return horizontal_strategy
+
+    options = {"horizontal_strategy": "lines_strict"}
+    assert ruled_tables(SimpleNamespace(find_tables=current), **options) == (False, "lines_strict")
+    assert ruled_tables(SimpleNamespace(find_tables=legacy), **options) == "lines_strict"

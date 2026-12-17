@@ -2,6 +2,8 @@
 
 from dataclasses import replace
 
+from .boundary import ruled_tables
+
 
 def _clean(text):
     return "".join((text or "").split())
@@ -96,7 +98,7 @@ def restore(prev, nxt, pdf, audit):
     # A separate one-row subgrid at the bottom of the previous outer cell
     # must prove both column boundaries and the unique text suffix.
     page = pdf[prev.end_page - 1]
-    finder = page.find_tables(horizontal_strategy="lines_strict")
+    finder = ruled_tables(page, horizontal_strategy="lines_strict")
     candidates = []
     for tb in finder.tables:
         if tb.row_count != 1 or tb.col_count != width or abs(tb.bbox[3] - owner.refs[-1]["bbox"][3]) >= 2:

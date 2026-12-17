@@ -1106,7 +1106,9 @@ def _edge_retry(page, drawings, tabs, pno, audit):
     if not tabs or not edges:
         return tabs
     try:
-        candidates = page.find_tables(horizontal_strategy="lines_strict", add_lines=edges).tables
+        candidates = boundary.ruled_tables(
+            page, horizontal_strategy="lines_strict", add_lines=edges
+        ).tables
     except (TypeError, ValueError, RuntimeError):
         return tabs
     result = []
@@ -2363,7 +2365,7 @@ def convert_pdf_to_docx(
             figures_by_box = dict(regions)
             try:
                 if len(drawings) <= 4500:
-                    strict_tabs = page.find_tables(horizontal_strategy="lines_strict")
+                    strict_tabs = boundary.ruled_tables(page, horizontal_strategy="lines_strict")
                     cand_tabs = list(strict_tabs.tables if strict_tabs else ())
                     cand_tabs = _edge_retry(page, drawings, cand_tabs, pno, audit)
                     cand_tabs = boundary.clipped_bottom(page, drawings, cand_tabs, audit)
@@ -2380,7 +2382,7 @@ def convert_pdf_to_docx(
                                 return True
                         return False
 
-                    default_tabs = page.find_tables()
+                    default_tabs = boundary.ruled_tables(page)
                     for dt in default_tabs.tables if default_tabs else ():
                         dbb = tuple(float(v) for v in dt.bbox)
                         if not _overlaps_any(dbb, strict_bboxes):
