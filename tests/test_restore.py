@@ -136,3 +136,85 @@ def test_no_hidden_or_empty_input(tmp_path, hidden):
     with pytest.raises(PdfDirectIngestError):
         restore_pdf(source, tmp_path / "out")
     assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("label", ["Figure 3: Quarterly results", "图 3：季度统计"])
+def test_vector_plot_with_caption_and_side_column(tmp_path, label):
+    source = tmp_path / "figure.pdf"
+    with fitz.open() as d:
+        page = d.new_page(width=600, height=800)
+        for i in range(8):
+            page.draw_rect((70 + i * 24, 168 - i * 9, 87 + i * 24, 195), fill=(0.1, 0.4, 0.7))
+            page.insert_text(
+                (322, 116 + i * 13), f"Side{i} This paragraph must remain editable.", fontsize=10
+            )
+        page.insert_text((73, 125), "AxisLabel", fontsize=9)
+        page.insert_text(
+            (60, 216), label, fontname="china-s" if label.startswith("图") else "helv", fontsize=10
+        )
+        page.insert_text((24, 430), "Manuscript version note", rotate=90, fontsize=10)
+        draw_table(
+            page, 340, [("编号", "名称", "说明"), ("1", "样本", "说明文字"), ("2", "类别", "补充说明")]
+        )
+        d.save(source)
+    out = tmp_path / "out"
+    restore_pdf(source, out)
+    model = json.loads((out / "model.json").read_text())
+    blocks = model["blocks"]
+    (figure,) = [b for b in blocks if b["kind"] == "image"]
+    assert figure["bbox"][2] < 300
+    assert "AxisLabel" in "".join(model["source"][0][i]["text"] for i in figure["source_spans"])
+    assert "AxisLabel" not in "".join(b["text"] for b in blocks)
+    assert "AxisLabel" in to_document(model).page_text(1)
+    assert figure["caption_id"] == figure["id"] + 1
+    assert label.replace(" ", "") in blocks[figure["caption_id"]]["text"].replace(" ", "")
+    assert blocks[-1]["layout"] == "margin_note"
+    word = docx.Document(out / "restored.docx")
+    assert len(word.inline_shapes) == 1 and len(word.tables) == 1
+    props = word.inline_shapes[0]._inline.docPr
+    assert "AxisLabel" in props.get("descr")
+    assert label.replace(" ", "") in props.get("title").replace(" ", "")
+    idx = next(i for i, p in enumerate(word.paragraphs) if p.style.name == "Caption")
+    assert word.paragraphs[idx - 1].paragraph_format.keep_with_next
+    assert word.paragraphs[idx].paragraph_format.keep_together
+    assert "Side7" in "".join(p.text for p in word.paragraphs)
+
+
+def test_plot_reference_does_not_rasterize_grid(tmp_path):
+    source = tmp_path / "grid.pdf"
+    with fitz.open() as d:
+        page = d.new_page()
+        draw_table(
+            page, 100, [("编号", "名称", "说明"), ("1", "样本", "说明文字"), ("2", "类别", "补充说明")]
+        )
+        page.insert_text((57, 245), "Figure 4: More information about these data follows.")
+        page.insert_text((57, 267), "Figure 2 shows that the above data are incomplete.")
+        d.save(source)
+    blocks = parse_pdf(source)["blocks"]
+    assert sum(b["kind"] == "table" for b in blocks) == 1
+    assert not any(b["kind"] == "image" for b in blocks)
+
+
+def test_multitile_figure_stays_together(tmp_path):
+    import io
+    from PIL import Image
+
+    source = tmp_path / "tiles.pdf"
+    with fitz.open() as d:
+        p = d.new_page()
+        for i in range(4):
+            x = 60 + (i % 2) * 175
+            y = 90 + (i // 2) * 105
+            buf = io.BytesIO()
+            Image.new("RGB", (160, 95), (20 + i * 60, 35, 127)).save(buf, format="JPEG")
+            p.insert_image((x, y, x + 160, y + 95), stream=buf.getvalue())
+        p.insert_text((60, 315), "Figure 2: Comparison of four experiments on the same data.")
+        p.insert_text((60, 350), "This independent paragraph remains separate from the caption.")
+        d.save(source)
+    out = tmp_path / "out"
+    report = restore_pdf(source, out)
+    assert report["images_embedded"] == 1
+    word = docx.Document(out / "restored.docx")
+    assert word.paragraphs[1].text.startswith("Figure 2:")
+    assert word.paragraphs[2].text.startswith("This independent")
+    assert word.inline_shapes[0].width / word.inline_shapes[0].height == pytest.approx(335 / 200, abs=0.05)

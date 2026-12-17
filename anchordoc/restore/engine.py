@@ -20,9 +20,9 @@ from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
-from docx.shared import Inches, Pt
+from docx.shared import Pt
 
-from . import boundary, flow, nested_fix, typography
+from . import boundary, figures, flow, nested_fix, typography
 from . import fields as formfields
 
 _ZIP_MAGIC = b"PK\x03\x04"
@@ -2022,7 +2022,7 @@ def _extract_page_content_images(
 
     for inf in infos:
         xref = int(inf.get("xref") or 0)
-        if xref <= 0 or xref in watermark_xrefs:
+        if xref in watermark_xrefs:
             continue
         bb = inf.get("bbox")
         if not bb or len(bb) != 4:
@@ -2055,43 +2055,35 @@ def _extract_page_content_images(
     return out
 
 
-def _emit_image_block(doc: Document, pdf, ib: ImageBlock) -> bool:
-    """将实质内容图片安全转码并按比例嵌入 Word 正文段落。"""
+def _emit_image_block(doc: Document, pdf, ib: ImageBlock, caption="", labels="") -> bool:
+    """Respect the displayed aspect ratio, including masks and transformed images."""
+    import pymupdf
+
+    p = doc.add_paragraph()  # preserve model/paragraph alignment even on failure
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    fmt = p.paragraph_format
+    fmt.keep_with_next = bool(caption)
+    fmt.keep_together = True
+    fmt.space_before = Pt(6)
+    fmt.space_after = Pt(3)
+    fmt.line_spacing = 1.0
+    section = doc.sections[-1]
+    width = (section.page_width - section.left_margin - section.right_margin) / 12700
+    height = (section.page_height - section.top_margin - section.bottom_margin) / 12700
     try:
-        extracted = pdf.extract_image(ib.xref)
-        if not extracted or not extracted.get("image"):
-            return False
-        raw_bytes = extracted["image"]
-        ext = str(extracted.get("ext") or "").lower()
-        img_stream: io.BytesIO
-        if ext in ("png", "jpg", "jpeg"):
-            # 用 Pillow 校验可读性，并把 CMYK 转为 RGB 以防 Word 渲染异常
-            from PIL import Image as PilImage
-
-            with PilImage.open(io.BytesIO(raw_bytes)) as pil_im:
-                if pil_im.mode in ("CMYK", "P", "LA", "RGBA"):
-                    conv = pil_im.convert("RGB")
-                    buf = io.BytesIO()
-                    conv.save(buf, format="PNG")
-                    buf.seek(0)
-                    img_stream = buf
-                else:
-                    img_stream = io.BytesIO(raw_bytes)
-        else:
-            from PIL import Image as PilImage
-
-            with PilImage.open(io.BytesIO(raw_bytes)) as pil_im:
-                conv = pil_im.convert("RGB")
-                buf = io.BytesIO()
-                conv.save(buf, format="PNG")
-                buf.seek(0)
-                img_stream = buf
-
-        # 按原 PDF 显示宽度换算为英寸，并限制在 A4 正文宽（5.8 英寸）以内
-        width_in = max(0.6, min(5.8, ib.width_pt / 72.0))
-        p = doc.add_paragraph()
-        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        p.add_run().add_picture(img_stream, width=Inches(width_in))
+        page = pdf[ib.page - 1]
+        clip = pymupdf.Rect(ib.bbox) * page.rotation_matrix
+        clip = clip & page.rect
+        scale = min(1, width / clip.width, (height - (105 if caption else 24)) / clip.height)
+        zoom = min(3.0, 2400 / max(clip.width, clip.height))
+        pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=clip, alpha=False, annots=False)
+        picture = p.add_run().add_picture(
+            io.BytesIO(pix.tobytes("png")), width=Pt(clip.width * scale), height=Pt(clip.height * scale)
+        )
+        if caption:
+            picture._inline.docPr.set("title", _xml_safe(caption[:240]))
+        if labels:
+            picture._inline.docPr.set("descr", _xml_safe(labels[:4096]))
         return True
     except Exception:
         return False
@@ -2103,6 +2095,8 @@ def _emit_image_block(doc: Document, pdf, ib: ImageBlock) -> bool:
 
 
 def _infer_alignment(line: LineRec, margin_l: float, margin_r: float):
+    if hasattr(line, "_column_band"):
+        return WD_ALIGN_PARAGRAPH.LEFT
     content_w = max(margin_r - margin_l, 200.0)
     line_w = line.x1 - line.x0
     if line_w >= content_w * 0.78:
@@ -2319,14 +2313,20 @@ def convert_pdf_to_docx(
                     for sp in ln["spans"]:
                         sp["text"] = "".join(c["c"] for c in sp["chars"])
 
-            geometries.append(formfields.geometry(page.get_drawings(), W, H, page_dict))
+            drawings = page.get_drawings()
+            geometries.append(formfields.geometry(drawings, W, H, page_dict))
             sources.append(_index_source(page, page_dict, pno, audit))
             # 1) 提取本页真实表格（优先 horizontal_strategy="lines_strict" 防止单元格内底纹色块误切行；
             #    对仅用填充细矩形画边框的 PDF 再用默认 find_tables() 补全非重叠表格）
             page_tables: list[TableBlock] = []
             table_bboxes: list[tuple[float, float, float, float]] = []
             try:
-                drawings = page.get_drawings()
+                regions = figures.regions(page, page_dict, drawings)
+            except Exception as exc:
+                regions = []
+                warnings.append(dict(page=pno, reason="figure detection: " + type(exc).__name__))
+            figures_by_box = dict(regions)
+            try:
                 if len(drawings) <= 4500:
                     strict_tabs = page.find_tables(horizontal_strategy="lines_strict")
                     cand_tabs = list(strict_tabs.tables if strict_tabs else ())
@@ -2353,6 +2353,10 @@ def convert_pdf_to_docx(
                             strict_bboxes.append(dbb)
 
                     for tab in cand_tabs:
+                        if _overlaps_any(tab.bbox, figures_by_box) or any(
+                            figures.contains(box, tab.bbox) for box in figures_by_box
+                        ):
+                            continue
                         prev = raw_items[-1][1] if raw_items and raw_items[-1][0] == "table" else None
                         tb = _extract_table_block(page, tab, pno, page_dict, audit, prev, bare_votes)
                         if tb is not None:
@@ -2389,8 +2393,16 @@ def convert_pdf_to_docx(
                 warnings.append(dict(page=pno, reason=type(exc).__name__))
 
             # 2) 提取表外矢量下划线与非水印内容图片
-            u_segs = _extract_underline_segments(page, table_bboxes)
-            page_images = _extract_page_content_images(page, pno, watermark_xrefs, table_bboxes)
+            occupied = table_bboxes + list(figures_by_box)
+            # Some PDF chart frames extend a few points past their visible ink.
+            frames = [(x - 6, y - 6, r + 6, b + 6) for x, y, r, b in figures_by_box]
+            u_segs = _extract_underline_segments(page, table_bboxes + frames)
+            page_images = _extract_page_content_images(page, pno, watermark_xrefs, occupied)
+            for box in figures_by_box:
+                x, y, r, b = box
+                page_images.append(ImageBlock(pno, box, 0, r - x, b - y, W))
+                audit.append(dict(kind="figure", page=pno, bbox=box, caption=figures_by_box[box]))
+            margins = []
 
             # 3) 提取表外文本行（含加粗/斜体/字号，严格空间互斥）
             page_lines: list[LineRec] = []
@@ -2409,6 +2421,8 @@ def convert_pdf_to_docx(
                     ):
                         continue
 
+                    if any(figures.contains(box, ln["bbox"]) for box in figures_by_box):
+                        continue
                     if _owned_edge_text(page_tables, ln, pno, audit):
                         continue
                     spans: list[SpanRec] = []
@@ -2539,6 +2553,14 @@ def convert_pdf_to_docx(
                         page_w=W,
                         page_h=H,
                     )
+                    if (
+                        abs(ln["dir"][0]) < 0.25
+                        and (bx1 < W * 0.10 or bx0 > W * 0.9)
+                        and by1 - by0 > 4 * avg_sz
+                        and len(txt.strip()) >= 6
+                    ):
+                        margins.append(lr)
+                        continue
                     page_lines.append(lr)
                     if len(txt) >= 12 and not _TOC_LEADER_RE.search(txt):
                         all_body_x0s.append(bx0)
@@ -2565,7 +2587,11 @@ def convert_pdf_to_docx(
             # 4) 关键修复：先合并同一视觉水平行的所有片段，再统一消费式注入矢量下划线！
             if flow.has_unruled_grid(page_lines):
                 warnings.append(dict(page=pno, reason="possible unparsed numeric grid"))
-            gutter = flow.column_gutter(page_lines, W) if not page_tables else None
+            gutter = flow.column_gutter(page_lines, W)
+            local = not gutter and bool(regions)
+            if local:
+                gutter = flow.local_gutter(page_lines, W, regions)
+            start_y = flow.front_matter_end(page_lines, W) if gutter else 0
             if gutter:
                 audit.append(dict(kind="column_order", page=pno, x=gutter))
             page_lines.sort(key=lambda line: (round(line.y0, 1), line.x0))
@@ -2573,7 +2599,7 @@ def convert_pdf_to_docx(
             for lr in page_lines:
                 if (
                     merged_page_lines
-                    and not (gutter and merged_page_lines[-1].x1 <= gutter <= lr.x0)
+                    and not (gutter and lr.y0 >= start_y and merged_page_lines[-1].x1 <= gutter <= lr.x0)
                     and abs(merged_page_lines[-1].y0 - lr.y0) <= 3.0
                     and lr.x0 >= merged_page_lines[-1].x1 - 4.0
                 ):
@@ -2618,6 +2644,13 @@ def convert_pdf_to_docx(
 
             # 5) 按垂直阅读序融合文本行、表格、内容图片
             page_items: list[tuple[float, int, str, Any]] = []
+            captions = {}
+            for box, cap in regions:
+                group = figures.group_caption(merged_page_lines, cap)
+                if group:
+                    captions[box] = group
+                    for line in group:
+                        merged_page_lines.remove(line)
             for lr in merged_page_lines:
                 page_items.append((lr.y0, 0, "line", lr))
             for tb in _nest_owned_tables(page_tables, audit, page_dict):
@@ -2626,9 +2659,21 @@ def convert_pdf_to_docx(
                 page_items.append((ib.bbox[1], 2, "image", ib))
             page_items.sort(key=lambda x: (x[0], x[1]))
             if gutter:
-                page_items = flow.reading_order(page_items, gutter)
+                stops = (
+                    sorted(
+                        group[-1].y1
+                        for box, group in captions.items()
+                        if box[0] >= gutter or box[2] <= gutter
+                    )
+                    if local
+                    else ()
+                )
+                page_items = flow.reading_order(page_items, gutter, start=start_y, stops=stops)
             for _, _, kind, obj in page_items:
                 raw_items.append((kind, obj))
+                if kind == "image" and obj.bbox in captions:
+                    raw_items.append(("caption", captions[obj.bbox]))
+            raw_items.extend(("margin_note", [line]) for line in margins)
 
         if all_body_x0s:
             all_body_x0s.sort()
@@ -2801,11 +2846,26 @@ def convert_pdf_to_docx(
             if kind == "image":
                 _flush_buf()
                 blocks.append(dict(id=body_idx, kind="image", text="", **asdict(obj)))
+                if not obj.xref:
+                    blocks[-1]["source_spans"] = [
+                        i
+                        for i, span in enumerate(sources[obj.page - 1])
+                        if figures.contains(obj.bbox, span["bbox"])
+                    ]
                 origin.append(dict(block=body_idx, kind="image", page=obj.page, bbox=obj.bbox))
                 para_cnt += 1
                 body_idx += 1
                 continue
 
+            if kind in ("caption", "margin_note"):
+                _flush_buf()
+                start = len(blocks)
+                _emit_paragraph(obj, None)
+                if len(blocks) > start:
+                    blocks[-1]["layout"] = kind
+                    if kind == "caption":
+                        blocks[-2]["caption_id"] = blocks[-1]["id"]
+                continue
             lr: LineRec = obj
             if getattr(lr, "_form_blank", False):
                 _flush_buf()
@@ -2979,7 +3039,9 @@ def render(model, pdf, profile="song"):
             _emit_table_ooxml(doc, table_obj(b))
         elif b["kind"] == "image":
             img = ImageBlock(**{f.name: b[f.name] for f in fields(ImageBlock)})
-            if _emit_image_block(doc, pdf, img):
+            caption = model["blocks"][b["caption_id"]]["text"] if "caption_id" in b else ""
+            labels = " ".join(model["source"][img.page - 1][i]["text"] for i in b.get("source_spans", ()))
+            if _emit_image_block(doc, pdf, img, caption, labels):
                 images += 1
             else:
                 model["warnings"].append(dict(page=b["page"], reason="image", block=b["id"]))
@@ -3033,7 +3095,10 @@ def render(model, pdf, profile="song"):
                                 setattr(r, attr, True)
                         if abs(sp["size"] - model["body_size"]) >= 1.5:
                             r.font.size = Pt(round(sp["size"], 1))
-            flow.format_body(p, b)
+            if b.get("layout") in ("caption", "margin_note"):
+                typography.annotation(p, b)
+            else:
+                flow.format_body(p, b)
             if b["fresh"]:
                 p.paragraph_format.page_break_before = True
     formfields.group_blanks(doc, model)

@@ -75,3 +75,26 @@ def toc_entry(p, block, doc):
     p.add_run().add_tab()
     p.add_run(folio)
     return True
+
+
+def annotation(p, block):
+    caption = block["layout"] == "caption"
+    if caption:
+        from docx.shared import RGBColor
+
+        p.style = "Caption"
+        for run in p.runs:
+            run.font.color.rgb = RGBColor.from_string("263548")
+            run.bold = bool(run.bold)
+            run.italic = bool(run.italic)
+    p.alignment = (
+        WD_ALIGN_PARAGRAPH.CENTER if caption and len(block["text"]) < 72 else WD_ALIGN_PARAGRAPH.LEFT
+    )
+    fmt = p.paragraph_format
+    fmt.keep_together = True
+    fmt.keep_with_next = False
+    fmt.space_before = Pt(0 if caption else 4)
+    fmt.space_after = Pt(8)
+    fmt.line_spacing = 1.1
+    for run in p.runs:
+        run.font.size = Pt(9 if caption else 8)

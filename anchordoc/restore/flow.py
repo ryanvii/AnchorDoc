@@ -110,6 +110,17 @@ def title_tail(a, b):
     if a.page != b.page or b.y0 - a.y1 > 1.7 * a.avg_size or b.y0 - a.y0 < 0.35 * a.avg_size:
         return False
     if (
+        a.page == 1
+        and a.y0 < a.page_h * 0.2
+        and a.is_bold
+        and b.is_bold
+        and a.avg_size >= 14
+        and abs(a.avg_size - b.avg_size) < 0.6
+        and abs(a.x0 + a.x1 - a.page_w) < 24
+        and abs(b.x0 + b.x1 - b.page_w) < 24
+    ):
+        return True
+    if (
         a.x1 < 0.82 * a.page_w
         or a.x0 > 0.24 * a.page_w
         or abs(b.x0 + b.x1 - b.page_w) > 25
@@ -130,13 +141,13 @@ def column_wrap(a, b):
     if band is None or band is not getattr(b, "_column_band", None):
         return False
     em = max(a.avg_size, b.avg_size, 1)
-    if abs(a.avg_size - b.avg_size) > em * 0.09 or abs(a.x0 - b.x0) > em * 0.45:
+    if abs(a.avg_size - b.avg_size) > em * 0.09 or not -0.45 * em <= a.x0 - b.x0 <= em * 1.55:
         return False
     if not 0.72 * em < b.y0 - a.y0 < 1.55 * em or a.x1 - a.x0 < a.page_w * 0.25:
         return False
     if a.text.strip().endswith(("。", "；", ":", "：", "?", "!")):
         return False
-    return bool(re.match(r"[a-zA-Z]", b.text.lstrip()) and len(a.text.strip()) >= 25)
+    return bool(re.match(r"[a-zA-Z0-9(§]", b.text.lstrip()) and len(a.text.strip()) >= 25)
 
 
 def tag(items, toc):
@@ -203,11 +214,21 @@ def column_gutter(lines, width):
     return mid if overlap > body[0].page_h * 0.14 else None
 
 
-def reading_order(items, gutter):
+def reading_order(items, gutter, *, start=0, stops=()):
     """Read columns in order within bands separated by full-width items."""
     left, right, out = [], [], []
     bands = (object(), object())
     for item in items:
+        if item[0] < start:
+            out.append(item)
+            continue
+        if stops and item[0] > stops[0]:
+            out.extend(left)
+            out.extend(right)
+            left.clear()
+            right.clear()
+            bands = (object(), object())
+            stops = [y for y in stops if y >= item[0]]
         b = item[3]
         x, r = (b.x0, b.x1) if item[2] == "line" else (b.bbox[0], b.bbox[2])
         if r <= gutter:
@@ -246,3 +267,50 @@ def has_unruled_grid(lines):
             for x in xs:
                 counts[x] = counts.get(x, 0) + 1
     return sum(count >= 4 for count in counts.values()) >= 2
+
+
+def local_gutter(lines, width, regions):
+    """Use short paired columns immediately beside or below an anchored figure."""
+    mid = width / 2
+    for box, cap in regions:
+        if box[0] >= mid or box[2] <= mid:
+            if (
+                sum(
+                    box[1] < line.y0 < cap[3]
+                    and (line.x1 <= mid if box[0] >= mid else line.x0 >= mid)
+                    and len(line.text.strip()) >= 18
+                    for line in lines
+                )
+                >= 3
+            ):
+                return mid
+        below = [
+            line
+            for line in lines
+            if cap[3] < line.y0 < cap[3] + 95
+            and line.x1 - line.x0 > width * 0.29
+            and len(line.text.strip()) >= 24
+        ]
+        left = [line for line in below if line.x1 <= mid - 2]
+        right = [line for line in below if line.x0 >= mid + 2]
+        if len(left) + len(right) >= 3 and any(abs(a.y0 - b.y0) < 3 for a in left for b in right):
+            return mid
+    return None
+
+
+def front_matter_end(lines, width):
+    """Keep paired author/contact lines together ahead of the first prose columns."""
+    if not lines or lines[0].page != 1:
+        return 0
+    # Paired contact addresses are a strong signal. Width alone can
+    # mistake the second line of a long paper title for column text.
+    contacts = [line for line in lines if "@" in line.text and line.y0 < line.page_h * 0.32]
+    return max(
+        (
+            max(a.y1, b.y1)
+            for a in contacts
+            for b in contacts
+            if a.x1 <= width / 2 <= b.x0 and abs(a.y0 - b.y0) < 4
+        ),
+        default=0,
+    )
