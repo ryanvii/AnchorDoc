@@ -2,7 +2,7 @@
 
 # ⚓ AnchorDoc
 
-**Let AI Agents Read Long PDFs on Demand — Locate Cross-Page Evidence & Verify Every Claim**
+**Help AI agents find evidence in long PDFs and check answers against the original page.**
 
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![CI](https://github.com/ryanvii/AnchorDoc/actions/workflows/ci.yml/badge.svg)](https://github.com/ryanvii/AnchorDoc/actions/workflows/ci.yml)
@@ -22,7 +22,21 @@
 
 ---
 
-**AnchorDoc** lets AI agents read long documents on demand to find the exact evidence needed to answer a question. It uses document structure, printed page numbers, and tables to locate relevant passages, keeps digging when evidence is insufficient, and lets every quote and calculation be traced back to the source page.
+**AnchorDoc** parses text-based PDFs locally and keeps track of where the text came from. An agent can navigate the outline, follow a footnote across pages, and check a quote or amount against the original line. For editing, the experimental [Restore module](#restore) exports Word with a companion JSON file that maps content back to PDF coordinates.
+
+```mermaid
+flowchart TD
+    A["AnchorDoc<br/>Zero-LLM structure parsing"] --> B["Source anchors<br/>PDF pages and text locations"]
+    B --> N["Navigate<br/>Outline and pages"]
+    B --> R["Retrieve<br/>Cross-page evidence"]
+    B --> V["Verify<br/>Quotes and calculations"]
+    B -.-> D["Restore<br/>Optional experiment"]
+    D --> O["Word + JSON"]
+    classDef optional stroke-dasharray:5 3
+    class D,O optional
+```
+
+Structure parsing, lexical search, deterministic checks and restoration run without an LLM. Generative QA and vision can use a separate model.
 
 ### Right page, wrong year
 
@@ -61,7 +75,18 @@ Runs both live cases back-to-back on a reproducible **6-page synthetic filing** 
 
 > **Full 1080p HD Launch Demos**: [English 1080p MP4](https://github.com/ryanvii/AnchorDoc/releases/download/v0.9.1/anchordoc_launch_en.mp4) · [中文 1080p MP4](https://github.com/ryanvii/AnchorDoc/releases/download/v0.9.1/anchordoc_launch_zh.mp4)
 
-![AnchorDoc Architecture](assets/architecture.svg)
+### Restore
+
+**Optional experiment.** Use a source checkout that includes `anchordoc/restore`. From the repository root, choose a new output directory and run the example.
+
+```bash
+python3 -m pip install -e '.[restore]'
+python3 examples/restore_and_trace.py results/filing
+```
+
+The [example](examples/restore_and_trace.py) converts the [three-page filing](benchmarks/numeric-spot-check/filing.pdf) from the wrong-year example to `restored.docx`, saves source locations in `model.json` and writes conversion diagnostics to `report.json`. It passes the original page text from JSON to `DocContext` and finds `p2:L05`. For FY2025 revenue, `1,421` triggers `PERIOD_MISMATCH` and `1,420` passes the operand check. The anchor still points to PDF page 2 if Word repaginates the file.
+
+For your own PDF, run `python3 -m anchordoc.restore input.pdf results/my-document`. Scans need OCR first. Complex wide tables may fall back to paragraphs. Restore runs through Python or the CLI and leaves the MCP tools unchanged. [Implementation and results in Chinese](docs/restore-experiment.md) · [Retrieval and verification architecture](assets/architecture.svg)
 
 ---
 
@@ -259,6 +284,7 @@ AnchorDoc shares the exact same **zero-vector, zero-server-LLM, token-budgeted p
 - `anchordoc/retrieve`: Cost-derived 3-tier adaptive router (`read_all` | `full_pool` | `navigate`) + Query-Aware Single-Shot Locator (`_pack_snippets`) + continuation-table expansion + conditional decorrelated `B42` gap-followup + full `RetrievalTrace`.
 - `anchordoc/extract`: Line-anchored `[sNNNNN]` requirement extraction with automatic verbatim quote-repair loop.
 - `anchordoc/adjudicate`: Reasoning-first verifiable adjudicator with deterministic `AnswerContract`, authoritative Python AST arithmetic (`safe_calc`), Grounding Scope Guard, tri-state visual evidence gate (`stated | derivable | absent`), and deterministic truth tables (`decide_compliance`, `decide_nli`).
+- `anchordoc/restore` (optional) reconstructs editable Word documents and preserves PDF source references in JSON. `to_document(model)` exposes the original page text to `DocContext`.
 - `anchordoc/report`: JSON, Markdown, and zero-server interactive two-pane HTML trace workbench with embedded original PDF page previews.
 - `adapters/`: Thin domain plugins — `finance_10k`, `legal_nda`, `multimodal_doc`, `procurement_demo`.
 

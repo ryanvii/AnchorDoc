@@ -131,3 +131,16 @@ def test_ambiguous_probes_and_order():
     assert check._locations(["abc", "xyz", "def"], ["abcxyz", "xyzd", "ef"]) == [0, 9]
     assert check._chain([0, 30, 10, 20, 50]) == 4
     assert check._numbers("(13) −25.50%") != check._numbers("13 25.50%")
+
+
+def test_restore_and_trace_example(tmp_path):
+    from examples.restore_and_trace import run
+
+    output = tmp_path / "filing"
+    wrong, correct = run(output)
+    assert wrong["verdict"] == "FAILED"
+    assert "PERIOD_MISMATCH" in wrong["error_codes"]
+    assert correct["verified_scope"] == ["operands"]
+    assert correct["verdict"] == "VERIFIED"
+    assert wrong["operands"][0]["line_anchor"] == correct["operands"][0]["line_anchor"] == "p2:L05"
+    assert docx.Document(output / "restored.docx").paragraphs
