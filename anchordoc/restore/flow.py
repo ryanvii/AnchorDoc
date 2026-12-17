@@ -214,39 +214,118 @@ def column_gutter(lines, width):
     return mid if overlap > body[0].page_h * 0.14 else None
 
 
-def reading_order(items, gutter, *, start=0, stops=()):
-    """Read columns in order within bands separated by full-width items."""
-    left, right, out = [], [], []
-    bands = (object(), object())
+def dynamic_gutters(lines, width):
+    """Adapted from pdf2docx-healer flow_layout._gutters and _parallel.
+
+    Sweep line edges; independent vertical overlap and aligned starts stop
+    accidental whitespace in short lines becoming a column boundary.
+    """
+    from statistics import median
+
+    body = [
+        line
+        for line in lines
+        if len(line.text.strip()) >= 14
+        and line.x1 - line.x0 >= width * 0.14
+        and sum(c.isalpha() for c in line.text) >= 8
+    ]
+    if len(body) < 10:
+        return ()
+    em = median(line.avg_size for line in body)
+    events = sorted((x, delta) for line in body for x, delta in ((line.x0, 1), (line.x1, -1)))
+    gaps = []
+    start = events[0][0]
+    count = 0
+    threshold = max(1, int(0.15 * len(body)))
+    for x, delta in events:
+        before = count
+        count += delta
+        if before > threshold >= count:
+            start = x
+        elif before <= threshold < count and x - start >= max(6, 0.65 * em):
+            mid = (x + start) / 2
+            if width * 0.17 < mid < width * 0.83:
+                gaps.append(mid)
+    valid = []
+    for mid in gaps:
+        left = [a for a in body if a.x1 <= mid]
+        right = [a for a in body if a.x0 >= mid]
+        if min(len(left), len(right)) < 4:
+            continue
+        bands = [(min(a.y0 for a in side), max(a.y1 for a in side)) for side in (left, right)]
+        overlap = min(b for _, b in bands) - max(t for t, _ in bands)
+        if overlap < max(4 * em, 0.3 * min(b - t for t, b in bands)):
+            continue
+        valid.append(mid)
+    if len(valid) > 2:
+        return ()
+    bounds = [0, *valid, width]
+    for lo, hi in zip(bounds, bounds[1:]):
+        part = [a for a in body if a.x0 >= lo and a.x1 <= hi]
+        if len(part) < 4 or median(a.x1 - a.x0 for a in part) < (hi - lo) * 0.43:
+            return ()
+    return tuple(valid)
+
+
+def reading_order(items, gutters, *, start=0, stops=()):
+    """Flush the current band at spanning objects. Preserve each column's order."""
+    from bisect import bisect_right
+
+    if isinstance(gutters, (int, float)):
+        gutters = (gutters,)
+    out = []
+    columns = [[] for _ in range(len(gutters) + 1)]
+
+    def flush():
+        for column in columns:
+            out.extend(column)
+            column.clear()
+
+    bands = [object() for _ in columns]
     for item in items:
         if item[0] < start:
             out.append(item)
             continue
-        if stops and item[0] > stops[0]:
-            out.extend(left)
-            out.extend(right)
-            left.clear()
-            right.clear()
-            bands = (object(), object())
+        obj = item[3]
+        x, r = (obj.x0, obj.x1) if item[2] == "line" else (obj.bbox[0], obj.bbox[2])
+        spanning = any(x < g < r for g in gutters)
+        if spanning or (stops and item[0] > stops[0]):
+            flush()
+            bands = [object() for _ in columns]
             stops = [y for y in stops if y >= item[0]]
-        b = item[3]
-        x, r = (b.x0, b.x1) if item[2] == "line" else (b.bbox[0], b.bbox[2])
-        if r <= gutter:
-            if item[2] == "line":
-                b._column_band = bands[0]
-            left.append(item)
-        elif x >= gutter:
-            if item[2] == "line":
-                b._column_band = bands[1]
-            right.append(item)
-        else:
-            out.extend(left)
-            out.extend(right)
+        if spanning:
             out.append(item)
-            bands = (object(), object())
-            left.clear()
-            right.clear()
-    return out + left + right
+            continue
+        idx = bisect_right(gutters, x)
+        if item[2] == "line":
+            obj._column_band = bands[idx]
+        columns[idx].append(item)
+    flush()
+    return out
+
+
+def repair_words(items, audit):
+    """Adapted from docx_healer.flow_text.join_decision, with stricter evidence."""
+    vocab = {
+        word.lower()
+        for k, line in items
+        if k == "line"
+        for word in re.findall(r"[A-Za-z]+(?:-[A-Za-z]+)*", line.text)
+    }
+    for (k, left), (j, right) in zip(items, items[1:]):
+        if k != "line" or j != "line" or left.page != right.page:
+            continue
+        if getattr(right, "_continuation", None) is not left:
+            continue
+        tail = re.search(r"(?<![A-Za-z-])([a-zA-Z]{3,})([-\u00ad])$", left.text)
+        head = re.match(r"[a-z]+", right.text)
+        if not tail or not head:
+            continue
+        a, b = tail[1].lower(), head[0]
+        if a + "-" + b in vocab or (tail[2] == "-" and a + b not in vocab):
+            continue
+        right._join_word = True
+        audit.append(dict(kind="line_hyphen", page=left.page, before=[tail[0], b], after=tail[1] + b))
 
 
 def has_unruled_grid(lines):
@@ -314,3 +393,16 @@ def front_matter_end(lines, width):
         ),
         default=0,
     )
+
+
+# Based on flow_lists.parse_marker from pdf2docx-healer. Literal markers
+# survive editing and keep their source offsets (no implicit renumbering).
+_MARKER = re.compile(r"^(?:[•▪◦●]|\(\d{1,3}\)|\d{1,3}[.)]|[A-Za-z][.)])\s+\S")
+
+
+def mark_lists(items):
+    for kind, line in items:
+        if kind == "line" and _MARKER.match(line.text.lstrip()):
+            line._item = True
+            if hasattr(line, "_continuation"):
+                del line._continuation

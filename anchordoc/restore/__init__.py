@@ -5,11 +5,11 @@ from pathlib import Path
 from ..docbase import PdfDocument
 
 
-def parse_pdf(pdf_path: str | Path) -> dict:
+def parse_pdf(pdf_path: str | Path, *, features=None) -> dict:
     """Recover layout without writing artifacts or invoking a language model."""
     from .engine import parse_model
 
-    return parse_model(Path(pdf_path).expanduser().resolve())
+    return parse_model(Path(pdf_path).expanduser().resolve(), features=features)
 
 
 def to_document(model: dict) -> PdfDocument:
@@ -29,7 +29,7 @@ def to_document(model: dict) -> PdfDocument:
     return doc
 
 
-def restore_pdf(pdf_path: str | Path, output: str | Path) -> dict:
+def restore_pdf(pdf_path: str | Path, output: str | Path, *, features=None, verify=False) -> dict:
     """Write a DOCX, source model and diagnostics into a new private directory."""
     from .engine import convert_pdf_to_docx
 
@@ -40,7 +40,11 @@ def restore_pdf(pdf_path: str | Path, output: str | Path) -> dict:
     target.mkdir(mode=0o700, parents=True, exist_ok=False)
     try:
         return convert_pdf_to_docx(
-            str(src), str(target / "restored.docx"), report_path=str(target / "report.json")
+            str(src),
+            str(target / "restored.docx"),
+            report_path=str(target / "report.json"),
+            features=features,
+            verify=verify,
         )
     except Exception:
         # Remove only our empty output directory. Never replace any user file.

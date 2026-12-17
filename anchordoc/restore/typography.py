@@ -98,3 +98,17 @@ def annotation(p, block):
     fmt.line_spacing = 1.1
     for run in p.runs:
         run.font.size = Pt(9 if caption else 8)
+
+
+def numeric_grid(element, table):
+    """Use compact numeric cells for wide or dense statement tables."""
+    if table.ncols < 6 and table.nrows < 32:
+        return
+    half_points = 16 if table.ncols >= 8 else 17 if table.ncols >= 6 else 18
+    for size in element.iter(w + "sz"):
+        size.set(w + "val", str(half_points))
+    for size in element.iter(w + "szCs"):
+        size.set(w + "val", str(half_points))
+    for margin in element.iter(w + "tblCellMar"):
+        for side in margin:
+            side.set(w + "w", "36" if side.tag in (w + "left", w + "right") else "15")

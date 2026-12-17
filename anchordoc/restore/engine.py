@@ -22,7 +22,7 @@ from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
 from docx.shared import Pt
 
-from . import boundary, figures, flow, nested_fix, typography
+from . import boundary, figures, flow, nested_fix, stream, typography
 from . import fields as formfields
 
 _ZIP_MAGIC = b"PK\x03\x04"
@@ -1777,6 +1777,7 @@ def _stitch_table_into(prev: TableBlock, nxt: TableBlock, audit=None):
 def _emit_table_ooxml(doc: Document, tb: TableBlock, *, inner_width=None):
     """直接构建标准 OOXML <w:tbl>（含 tblGrid、gridSpan、vMerge、宽表紧凑版式、表头重复与完整细框线）。"""
     # 针对多列宽表（如 12~20 列）采用紧凑边距与自适应字号，防止竖排拉伸与文字压叠
+    inferred = getattr(tb, "_stream", False)
     is_ultra_wide = tb.ncols >= 12
     is_wide = tb.ncols >= 8
     tbl_total_dxa = 9600 if is_wide else 9000
@@ -1813,9 +1814,34 @@ def _emit_table_ooxml(doc: Document, tb: TableBlock, *, inner_width=None):
         "</w:tblCellMar>"
         "</w:tblPr>"
     )
+    if inferred:
+        for side in tbl_pr.find(qn("w:tblBorders")):
+            if side.tag not in (qn("w:top"), qn("w:bottom")):
+                side.set(qn("w:val"), "nil")
+        tbl_total_dxa = round(
+            (doc.sections[-1].page_width - doc.sections[-1].left_margin - doc.sections[-1].right_margin)
+            / 635
+        )
     tbl_el.append(tbl_pr)
 
     raw_widths = [max(10.0, tb.col_edges[i + 1] - tb.col_edges[i]) for i in range(tb.ncols)]
+    if inferred:
+        # Leave room for minus signs, parentheses and currency glyphs.
+        min_width = [
+            max(
+                [len(c.text) for c in tb.cells if c.c0 == i and not any(ch.isalpha() for ch in c.text)]
+                + [0]
+            )
+            * (4.4 if tb.ncols >= 6 else 5.2)
+            + 10
+            for i in range(1, tb.ncols)
+        ]
+        available = tbl_total_dxa / 20
+        if sum(min_width) < available * 0.78:
+            scale = available / sum(raw_widths)
+            values = [max(w * scale, least) for w, least in zip(raw_widths[1:], min_width)]
+            if sum(values) < available * 0.8:
+                raw_widths = [available - sum(values), *values]
     tot_w = sum(raw_widths) or 1.0
     min_col_dxa = 260 if is_ultra_wide else 360
     col_dxa = [max(min_col_dxa, int(round(w / tot_w * tbl_total_dxa))) for w in raw_widths]
@@ -1853,7 +1879,7 @@ def _emit_table_ooxml(doc: Document, tb: TableBlock, *, inner_width=None):
             for dc in range(1, real_cspan):
                 grid[c.r0 + dr][c.c0 + dc] = ("hskip",)
 
-    repeat_header = boundary.repeatable(tb)
+    repeat_header = getattr(tb, "_stream_header", False) or boundary.repeatable(tb)
     for r_idx in range(tb.nrows):
         tr = OxmlElement("w:tr")
         tr_pr = OxmlElement("w:trPr")
@@ -1960,9 +1986,9 @@ def _emit_table_ooxml(doc: Document, tb: TableBlock, *, inner_width=None):
                     and lines[lines.index(ln) + 1] is None
                 ):
                     p_pr.insert(0, OxmlElement("w:keepNext"))
-                if center_cell:
+                if inferred or center_cell:
                     jc = OxmlElement("w:jc")
-                    jc.set(qn("w:val"), "center")
+                    jc.set(qn("w:val"), ("right" if c_idx else "left") if inferred else "center")
                     p_pr.append(jc)
                 p.append(p_pr)
 
@@ -1997,6 +2023,7 @@ def _emit_table_ooxml(doc: Document, tb: TableBlock, *, inner_width=None):
     if inner_width:
         return tbl_el
     _insert_body_element(doc, tbl_el)
+    return tbl_el
 
 
 # ---------------------------------------------------------------------------
@@ -2095,6 +2122,8 @@ def _emit_image_block(doc: Document, pdf, ib: ImageBlock, caption="", labels="")
 
 
 def _infer_alignment(line: LineRec, margin_l: float, margin_r: float):
+    if getattr(line, "_statement_center", False):
+        return WD_ALIGN_PARAGRAPH.CENTER
     if hasattr(line, "_column_band"):
         return WD_ALIGN_PARAGRAPH.LEFT
     content_w = max(margin_r - margin_l, 200.0)
@@ -2172,7 +2201,7 @@ def _should_join_lines(
 ) -> bool:
     if getattr(prev, "_column_band", None) is not getattr(nxt, "_column_band", None):
         return False
-    if prev_is_heading or nxt_is_heading:
+    if prev_is_heading or nxt_is_heading or getattr(nxt, "_item", False):
         return False
     prev_txt = prev.text.strip()
     nxt_txt = nxt.text.strip()
@@ -2220,10 +2249,16 @@ def convert_pdf_to_docx(
     check_digital_gate: bool = True,
     model_only: bool = False,
     profile: str = "song",
+    features=None,
+    verify=False,
 ) -> dict:
     """将非扫描件数字 PDF 直接几何合成为标准 OOXML restored.docx（原子落盘 + 可读校验）。"""
     import pymupdf
 
+    available = {"tables", "columns", "text"}
+    features = available if features is None else set(features)
+    if not features <= available:
+        raise ValueError("Unknown restore feature")
     if not model_only and not out_docx_path:
         raise ValueError("An output file is required")
     t0 = time.perf_counter()
@@ -2585,21 +2620,63 @@ def convert_pdf_to_docx(
                         )
 
             # 4) 关键修复：先合并同一视觉水平行的所有片段，再统一消费式注入矢量下划线！
+            if "tables" in features and not page.rotation and pno not in toc_pages:
+                inferred = stream.detect(
+                    page_lines, W, H, pno, occupied + [im.bbox for im in page_images], audit
+                )
+                if inferred:
+                    # A financial statement often has horizontal rules under
+                    # dates and folios. They are not editable form blanks.
+                    if any(t.nrows >= 7 and t.bbox[2] - t.bbox[0] >= W * 0.65 for t in inferred):
+                        for line in page_lines:
+                            if abs(line.x0 + line.x1 - W) < W * 0.055:
+                                line._statement_center = True
+                        u_segs = [
+                            s
+                            for s in u_segs
+                            if not any(
+                                abs(line.y1 - s[2]) <= 7 and s[0] <= line.x1 and line.x0 <= s[1]
+                                for line in page_lines
+                            )
+                        ]
+                    page_tables.extend(inferred)
+                    table_bboxes.extend(t.bbox for t in inferred)
+                    raw_table_cnt += len(inferred)
+                    u_segs = [
+                        seg
+                        for seg in u_segs
+                        if not any(
+                            figures.contains(t.bbox, (seg[0], seg[2], seg[1], seg[2])) for t in inferred
+                        )
+                    ]
             if flow.has_unruled_grid(page_lines):
                 warnings.append(dict(page=pno, reason="possible unparsed numeric grid"))
             gutter = flow.column_gutter(page_lines, W)
             local = not gutter and bool(regions)
             if local:
                 gutter = flow.local_gutter(page_lines, W, regions)
-            start_y = flow.front_matter_end(page_lines, W) if gutter else 0
-            if gutter:
-                audit.append(dict(kind="column_order", page=pno, x=gutter))
+            start_y = 0
+            adaptive = (
+                flow.dynamic_gutters(page_lines, W)
+                if "columns" in features and pno not in toc_pages
+                else ()
+            )
+            gutters = (
+                adaptive
+                if adaptive and (not gutter or len(adaptive) > 1)
+                else ((gutter,) if gutter else ())
+            )
+            if gutters:
+                start_y = flow.front_matter_end(page_lines, W)
+                audit.append(dict(kind="column_order", page=pno, x=gutters[0], gutters=gutters))
             page_lines.sort(key=lambda line: (round(line.y0, 1), line.x0))
             merged_page_lines: list[LineRec] = []
             for lr in page_lines:
                 if (
                     merged_page_lines
-                    and not (gutter and lr.y0 >= start_y and merged_page_lines[-1].x1 <= gutter <= lr.x0)
+                    and not (
+                        lr.y0 >= start_y and any(merged_page_lines[-1].x1 <= g <= lr.x0 for g in gutters)
+                    )
                     and abs(merged_page_lines[-1].y0 - lr.y0) <= 3.0
                     and lr.x0 >= merged_page_lines[-1].x1 - 4.0
                 ):
@@ -2658,17 +2735,17 @@ def convert_pdf_to_docx(
             for ib in page_images:
                 page_items.append((ib.bbox[1], 2, "image", ib))
             page_items.sort(key=lambda x: (x[0], x[1]))
-            if gutter:
+            if gutters:
                 stops = (
                     sorted(
                         group[-1].y1
                         for box, group in captions.items()
                         if box[0] >= gutter or box[2] <= gutter
                     )
-                    if local
+                    if local and gutter
                     else ()
                 )
-                page_items = flow.reading_order(page_items, gutter, start=start_y, stops=stops)
+                page_items = flow.reading_order(page_items, gutters, start=start_y, stops=stops)
             for _, _, kind, obj in page_items:
                 raw_items.append((kind, obj))
                 if kind == "image" and obj.bbox in captions:
@@ -2691,6 +2768,9 @@ def convert_pdf_to_docx(
                 boundary.note_bridge(stitched_items, obj, audit)
             if kind == "table" and stitched_items and stitched_items[-1][0] == "table":
                 prev_tb: TableBlock = stitched_items[-1][1]
+                if getattr(prev_tb, "_stream", False) or getattr(obj, "_stream", False):
+                    stitched_items.append((kind, obj))
+                    continue
                 nested_fix.restore(prev_tb, obj, pdf, audit)
                 _normalize_continuation(prev_tb, obj, audit)
                 if _can_stitch_tables(prev_tb, obj):
@@ -2702,6 +2782,9 @@ def convert_pdf_to_docx(
         # 合成标准 OOXML Document 并同步记录 pdf_layout_hints
         flow.join_overlays(stitched_items, audit)
         flow.tag(stitched_items, toc_pages)
+        if "text" in features:
+            flow.mark_lists(stitched_items)
+            flow.repair_words(stitched_items, audit)
         blocks = []
         para_cnt = 0
         tbl_cnt = 0
@@ -2717,7 +2800,10 @@ def convert_pdf_to_docx(
             for lr_i in lines_grp:
                 seg = _xml_safe(lr_i.text.strip())
                 if seg:
-                    full_txt = _join_text_smart(full_txt, seg) if full_txt else seg
+                    if full_txt and getattr(lr_i, "_join_word", False):
+                        full_txt = full_txt[:-1] + seg
+                    else:
+                        full_txt = _join_text_smart(full_txt, seg) if full_txt else seg
             full_txt = full_txt.strip()
             if not full_txt:
                 return
@@ -2768,9 +2854,13 @@ def convert_pdf_to_docx(
                     centered=is_centered,
                     align=int(align) if align is not None else None,
                     fresh=fresh,
+                    list_item=getattr(first_lr, "_item", False),
                     balanced_title=getattr(first_lr, "_title", False),
                     reflow=any(getattr(line, "_continuation", None) is not None for line in lines_grp[1:]),
-                    lines=[asdict(line) for line in lines_grp],
+                    lines=[
+                        dict(asdict(line), join_word=bool(i and getattr(line, "_join_word", False)))
+                        for i, line in enumerate(lines_grp)
+                    ],
                     refs=refs,
                     zone=(
                         "toc"
@@ -2840,6 +2930,9 @@ def convert_pdf_to_docx(
                         id=body_idx, kind="table", text="\n".join(c.text for c in obj.cells), **asdict(obj)
                     )
                 )
+                if getattr(obj, "_stream", False):
+                    blocks[-1]["layout"] = "stream_table"
+                    blocks[-1]["stream_header"] = obj._stream_header
                 tbl_cnt += 1
                 body_idx += 1
                 continue
@@ -2933,6 +3026,25 @@ def convert_pdf_to_docx(
         if model_only:
             return model
         doc, images_embedded = render(model, pdf, profile)
+        if verify:
+            from .verification import check
+
+            doc, model["verification"] = check(doc, model)
+            quality = model["verification"]
+            chosen = quality[quality["selected"]]
+            if any(
+                chosen[k]
+                for k in (
+                    "blank_pages",
+                    "overflow",
+                    "numeric_differences",
+                    "detached_captions",
+                    "clipped_images",
+                    "order_breaks",
+                    "missing_or_ambiguous",
+                )
+            ):
+                warnings.append(dict(reason="render differences need review", page=None))
 
         if report_path:
             _write_json_atomic(str(Path(report_path).with_name("model.json")), model)
@@ -2982,7 +3094,8 @@ def convert_pdf_to_docx(
     report = {
         "version": "1.0",
         "engine": "anchordoc.restore",
-        "revision": "restore-v1-experimental",
+        "revision": "restore-v2-experimental",
+        "features": sorted(features),
         "profile": profile,
         "audit": audit,
         "warnings": warnings,
@@ -3010,6 +3123,8 @@ def convert_pdf_to_docx(
         "digital_quality": qual,
         "elapsed_ms": elapsed_ms,
     }
+    if verify:
+        report["verification"] = model["verification"]
     if report_path:
         _write_json_atomic(report_path, report)
     return report
@@ -3030,13 +3145,19 @@ def table_obj(data):
 def render(model, pdf, profile="song"):
     doc = Document()
     images = 0
+    numeric = []
     for b in model["blocks"]:
         if b.get("layout") == "table_separator":
             gap = doc.add_paragraph()
             gap.paragraph_format.space_before = gap.paragraph_format.space_after = Pt(0)
             gap.paragraph_format.line_spacing = Pt(1)
         elif b["kind"] == "table":
-            _emit_table_ooxml(doc, table_obj(b))
+            table = table_obj(b)
+            table._stream = b.get("layout") == "stream_table"
+            table._stream_header = b.get("stream_header", False)
+            element = _emit_table_ooxml(doc, table)
+            if table._stream:
+                numeric.append((element, table))
         elif b["kind"] == "image":
             img = ImageBlock(**{f.name: b[f.name] for f in fields(ImageBlock)})
             caption = model["blocks"][b["caption_id"]]["text"] if "caption_id" in b else ""
@@ -3081,12 +3202,15 @@ def render(model, pdf, profile="song"):
                 if b["align"] is not None:
                     p.alignment = WD_ALIGN_PARAGRAPH(b["align"])
                 for i, line in enumerate(b["lines"]):
-                    if i:
+                    if i and not line.get("join_word"):
                         prev = b["lines"][i - 1]["spans"][-1]["text"].rstrip()[-1:]
                         curr = line["spans"][0]["text"].lstrip()[:1]
                         if prev and curr and _join_text_smart(prev, curr) == prev + " " + curr:
                             p.add_run(" ")
-                    for sp in line["spans"]:
+                    spans = line["spans"]
+                    if i + 1 < len(b["lines"]) and b["lines"][i + 1].get("join_word"):
+                        spans = [*spans[:-1], dict(spans[-1], text=spans[-1]["text"][:-1])]
+                    for sp in spans:
                         if not sp["text"]:
                             continue
                         r = p.add_run(_xml_safe(sp["text"]))
@@ -3099,11 +3223,16 @@ def render(model, pdf, profile="song"):
                 typography.annotation(p, b)
             else:
                 flow.format_body(p, b)
+                if b.get("list_item") and not b["level"]:
+                    p.paragraph_format.left_indent = Pt(14)
+                    p.paragraph_format.first_line_indent = Pt(-14)
             if b["fresh"]:
                 p.paragraph_format.page_break_before = True
     formfields.group_blanks(doc, model)
 
     typography.apply(doc, profile)
+    for element, table in numeric:
+        typography.numeric_grid(element, table)
     formfields.write_accents(doc, model)
     formfields.symbol_fonts(doc)
     return doc, images
@@ -3212,5 +3341,7 @@ def _decorate(model):
     return model
 
 
-def parse_model(pdf_path, *, check_digital_gate=True):
-    return convert_pdf_to_docx(str(pdf_path), None, check_digital_gate=check_digital_gate, model_only=True)
+def parse_model(pdf_path, *, check_digital_gate=True, features=None):
+    return convert_pdf_to_docx(
+        str(pdf_path), None, check_digital_gate=check_digital_gate, model_only=True, features=features
+    )

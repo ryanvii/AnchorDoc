@@ -91,3 +91,56 @@ python3 -m benchmarks.check_restore inputs old verified
 ```bash
 python3 -m benchmarks.check_figure_layout inputs old base checked --renders renders
 ```
+
+## 无框表、阅读顺序与本地渲染复核
+
+基线为 a17c0d3。默认新增三项恢复，可以分别关闭。无框表用连续多行的数值末端、行名、表头和覆盖度评分。通过阈值且字符归属一致、未与图片或已有表重叠时才替换原文区域。分数为启发式指标。未通过的候选保留普通文本，部分会记录 stream_abstain。推断表不跨页拼接。跨栏标题划分阅读区间，支持不等宽双栏和三栏。英文断词依据文中词形选择是否去掉连字符。列表保留原编号并设置悬挂缩进。
+
+可选复核只调用本机 LibreOffice。SOFFICE 可指向可执行文件。每次转换最多渲染两次，每次限时 90 秒。发生溢页、图注脱离或图片越界时尝试收紧段落和表格间距。只有溢页、空白页、数字差异、锚点缺失或歧义、顺序、图注、越界七项都不退步且至少一项改善时才采纳。数字检查比较 DOCX 与渲染结果，无法检查 PDF 原值、列归属或重复数字错位。无可用探针也不能说明内容正确。详见 report.json 的 verification。
+
+```bash
+python3 -m anchordoc.restore input.pdf restored --verify
+python3 -m anchordoc.restore input.pdf control --disable tables --disable text --disable columns
+```
+
+### 对照结果
+
+使用 [固定版本与改动说明](../THIRD_PARTY/README.md) 中的三个上游代码库。旧版和新版均用默认设置，无 OCR。Python 3.14、PyMuPDF 1.28.2、python-docx 1.2.0、LibreOfficeDev 26.8.0.0.alpha0。本机未找到可测试的商业转换器，未测 Windows Word。每个双页或单页样本超时 45 秒，能打开生成的 DOCX 计为完成。完成不代表文字可编辑。
+
+101 个不同原件，每份取两页。84 份 FinanceBench 和 17 份 MMLongBench。对每份原件在十二等分点取候选，财报优先取数值右端对齐多的页面，其他取第二个候选，再取余下词数最多的一页。按文件名哈希顺序从未进入先前回归的文件中预留 20 份。原件散列、分组和物理页码见 [清单](../benchmarks/restore/cases.jsonl)。开发集和留出集分别有 5 和 2 个双页样本因文字层不足被 AnchorDoc 拒绝。只在五组共同完成并且有文字的样本上累计原 PDF 逐行 12 字符窗口在 Word 正文 XML 中的匹配数。口径沿用 check_restore，忽略标点及空白，按出现次数取交集。指标不反映表格正确性、整页阅读顺序或版面相似度。
+
+|版本|开发完成 / 81|开发匹配 / 383,346|留出完成 / 20|留出匹配 / 87,227|
+|---|---:|---:|---:|---:|
+|旧版|76|383,191|18|87,227|
+|pdf2docx 0.5.13|81|380,217|20|87,227|
+|pdf2docx-healer 0.4.0 editable|81|382,238|20|87,144|
+|ExactDoc 0.3.0b3|76|369,335|18|85,923|
+|新版|76|383,191|18|87,227|
+
+另测 Amazon 2019 年报第 37 至 41 页、Netflix 2017 年报第 42 至 46 页，均为物理页，各自独立转换。它们来自开发集的两个原件且参与调试。每页人工选两行。代码固定后，从留出集里另选 15 份含数值表的文档，各抽一行。后一次抽样发生在汇总过文字覆盖率之后，未据此调参。两组均不代表总体准确率。[行标注](../benchmarks/restore/rows.tsv) 用制表符分隔。严格要求一行原生 Word 表格的单元格序列与标注一致，忽略空白及行名末尾的点线。宽松时还移除空列并把单独的美元符号与右列合并。分列存放币种也可能是合理排版。日期检查另要求同一张表前方存在独立年份行，首列为空，年份顺序正确。两张权益表不参加日期检查。
+
+|版本|开发严格 / 20|开发宽松 / 20|开发严格含年份 / 16|留出严格 / 15|留出宽松 / 15|
+|---|---:|---:|---:|---:|---:|
+|旧版|0|0|0|0|4|
+|pdf2docx|5|18|0|0|8|
+|pdf2docx-healer|0|0|0|0|1|
+|ExactDoc|0|1|0|0|1|
+|新版|20|20|16|4|8|
+
+留出样本 d032 中，新版把分部损益宽表退回了正文，pdf2docx 保留了抽查行。d052 中新版正确还原应收款行，pdf2docx 在两种口径下都未命中。含百分比混排、点引线、多期宽表和多级表头仍需改进。抽查行不计近似值或表格外的文本，也未统计误建表格和误合并的总数。保留原始内容及外观与恢复可编辑单元格是不同指标。
+
+另在 10 张开发页开启 --verify。3 张采用紧凑版，最终 8 张保持单页。Amazon 第 37 页和 Netflix 第 44 页仍有内容溢到下一页。10 张选中结果的数字计数差异均为 0，9 张仍有未定位或重复的锚点。完整文档另跑 16 份共 1,045 页，全部完成。5 份标书 675 页共 164 张原生表、45 个跨页单元格，逐份计数未变。9 份图文样本 214 页共关联 39 组图片和图注。另两份完整年报 156 页。16 份输出的 7,515 个非空单元格都有来源记录，未逐个核验坐标准确性。
+
+### 复现
+
+在各独立环境中安装相应版本与 python-docx、PyMuPDF。用本仓库运行下列命令，指定各环境的 Python 绝对路径。设置 SOFFICE 指向本机 LibreOffice，ExactDoc 使用默认 convert。输入原件须由运行者本地提供。run 为每份样本创建新目录。私有原件和转换结果不随仓库发布。逐份分数见 [scores.jsonl](../benchmarks/restore/scores.jsonl)。
+
+```bash
+python3 -m benchmarks.restore_benchmark runs prepare /path/to/corpus
+python3 -m benchmarks.restore_benchmark runs run old --python /path/to/old/bin/python
+python3 -m benchmarks.restore_benchmark runs run pdf2docx --python /path/to/pdf2docx/bin/python
+python3 -m benchmarks.restore_benchmark runs run healer --python /path/to/healer/bin/python
+python3 -m benchmarks.restore_benchmark runs run exact-lo --python /path/to/exactdoc/bin/python
+python3 -m benchmarks.restore_benchmark runs run final
+python3 -m benchmarks.restore_benchmark runs score results.jsonl
+```

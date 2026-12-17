@@ -372,7 +372,7 @@ def decorate(model, geom, normalize):
                         mark="_" * n,
                     )
                 )
-            if c is not b and not c.get("nested") and "_" not in seg:
+            if c is not b and not c.get("nested") and "_" not in seg and b.get("layout") != "stream_table":
                 for i, (g, h) in enumerate(zip(gs, gs[1:])):
                     gap = h[7] - g[8]
                     if (
