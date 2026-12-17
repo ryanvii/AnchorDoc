@@ -46,7 +46,7 @@ AI 回答：“FY2025 营收为 **1,421 百万美元**”，并引用了第 2 �
 | --- | ---: | ---: |
 | Total revenue（总营收） | 1,420 | 1,421 |
 
-安装 AnchorDoc 0.11.0 后，在仓库根目录运行：
+安装 AnchorDoc 0.12.0 后，在仓库根目录运行：
 
 ```bash
 anchordoc verify-claim benchmarks/numeric-spot-check/filing.pdf \
@@ -77,7 +77,14 @@ python3 examples/quickstart_verify.py
 
 ### Restore
 
-**可选实验模块，需从包含 `anchordoc/restore` 的源码安装。** 在仓库根目录运行以下示例，输出目录须尚未创建。
+**v0.12.0 新增的可选实验模块。** 安装 Restore 后，可将带文字层的 PDF 还原为可编辑的 Word 和带原文坐标的 JSON。请选择尚未创建的输出目录。
+
+```bash
+python3 -m pip install 'anchordoc[restore]>=0.12.0'
+python3 -m anchordoc.restore input.pdf results/my-document
+```
+
+要复现仓库里的财报示例，在仓库根目录运行以下命令。
 
 ```bash
 python3 -m pip install -e '.[restore]'
@@ -86,7 +93,7 @@ python3 examples/restore_and_trace.py results/filing
 
 [示例](examples/restore_and_trace.py) 把年份错位示例中的[三页财报](benchmarks/numeric-spot-check/filing.pdf)还原为 `restored.docx`，用 `model.json` 保留原文位置，并将还原警告写入 `report.json`。它从 JSON 读取原始页的文字，通过 `DocContext` 找回 `p2:L05`。核验 FY2025 营收时，`1,421` 触发 `PERIOD_MISMATCH`，`1,420` 通过该项取数核验。Word 重新分页后，锚点仍指向 PDF 第 2 页。
 
-换成自己的文件可用 `python3 -m anchordoc.restore input.pdf results/my-document`。扫描件需先做 OCR，复杂宽表可能退回普通段落。Restore 通过 Python 或命令行使用，不改变现有 MCP 工具。[还原原理、边界与实测](docs/restore-experiment.md) · [检索与核验架构](assets/architecture.svg)
+扫描件需先做 OCR，复杂宽表可能退回普通段落。Restore 通过 Python 或命令行使用，不改变现有 MCP 工具。可选依赖包括 PyMuPDF、python-docx 和 lxml。[第三方代码说明](THIRD_PARTY/README.md) · [还原原理、边界与实测](docs/restore-experiment.md) · [检索与核验架构](assets/architecture.svg)
 
 ---
 
@@ -227,7 +234,7 @@ anchordoc audit submission.pdf --checklist examples/sample_checklist.json --html
 
 ---
 
-## 缺证时继续找（v0.11.0 源码版）
+## 缺证时继续找（源码示例）
 
 第 1 页写了“完全响应”，但要求的是签收记录。运行下面的[离线示例](examples/evidence_followup.py)，比较两份只差一份凭证的合成 PDF。
 
@@ -267,7 +274,7 @@ python3 examples/evidence_followup.py --out results/evidence
   author  = {Wu, HuiYang},
   title   = {AnchorDoc: Zero-Index-Cost Long-Document Context Engineering with Falsifiable Evidence Chains},
   year    = {2026},
-  version = {0.11.0},
+  version = {0.12.0},
   doi     = {10.5281/zenodo.24453580},
   url     = {https://github.com/ryanvii/AnchorDoc},
   license = {Apache-2.0}

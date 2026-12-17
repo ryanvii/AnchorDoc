@@ -46,7 +46,7 @@ An AI answer says “FY2025 revenue was **$1,421 million**” and cites page 2. 
 | --- | ---: | ---: |
 | Total revenue | 1,420 | 1,421 |
 
-With AnchorDoc 0.11.0 installed, run this from the repository root:
+With AnchorDoc 0.12.0 installed, run this from the repository root:
 
 ```bash
 anchordoc verify-claim benchmarks/numeric-spot-check/filing.pdf \
@@ -77,7 +77,14 @@ Runs both live cases back-to-back on a reproducible **6-page synthetic filing** 
 
 ### Restore
 
-**Optional experiment.** Use a source checkout that includes `anchordoc/restore`. From the repository root, choose a new output directory and run the example.
+**Optional since v0.12.0 · Experimental.** Install the Restore extra for a PDF with extractable text. Choose a new output directory.
+
+```bash
+python3 -m pip install 'anchordoc[restore]>=0.12.0'
+python3 -m anchordoc.restore input.pdf results/my-document
+```
+
+To try the bundled filing, run these commands from the repository root.
 
 ```bash
 python3 -m pip install -e '.[restore]'
@@ -86,7 +93,7 @@ python3 examples/restore_and_trace.py results/filing
 
 The [example](examples/restore_and_trace.py) converts the [three-page filing](benchmarks/numeric-spot-check/filing.pdf) from the wrong-year example to `restored.docx`, saves source locations in `model.json` and writes conversion diagnostics to `report.json`. It passes the original page text from JSON to `DocContext` and finds `p2:L05`. For FY2025 revenue, `1,421` triggers `PERIOD_MISMATCH` and `1,420` passes the operand check. The anchor still points to PDF page 2 if Word repaginates the file.
 
-For your own PDF, run `python3 -m anchordoc.restore input.pdf results/my-document`. Scans need OCR first. Complex wide tables may fall back to paragraphs. Restore runs through Python or the CLI and leaves the MCP tools unchanged. [Implementation and results in Chinese](docs/restore-experiment.md) · [Retrieval and verification architecture](assets/architecture.svg)
+Scans need OCR first. Complex wide tables may fall back to paragraphs. Restore runs through Python or the CLI and leaves the MCP tools unchanged. It uses PyMuPDF, python-docx and lxml. [Third-party notices](THIRD_PARTY/README.md). [Implementation and results in Chinese](docs/restore-experiment.md) · [Retrieval and verification architecture](assets/architecture.svg)
 
 ---
 
@@ -187,7 +194,7 @@ anchordoc audit submission.pdf \
   --html audit_workbench.html
 ```
 
-### Follow up on missing evidence (v0.11.0 source checkout)
+### Follow up on missing evidence (source checkout)
 
 A supplier states that they meet the acceptance requirements on page 1. Can the agent find the signed receipt? Run the [offline pair](examples/evidence_followup.py) from the repository root.
 
@@ -202,7 +209,7 @@ python3 examples/evidence_followup.py --out results/evidence
 
 Open `complete.html` and `missing.html` to inspect the original pages. The demo scripts only the model responses. PDF parsing, page ranking, checks and rendering run locally. Use [the checklist](examples/evidence_checklist.json) with the model-backed `audit` command above. [Budgets, decision rules and limitations](docs/evidence-audit.md).
 
-AnchorDoc 0.11.0 [samples deep outlines and long page ranges](docs/evidence-audit.md#search-and-budgets), flags possible scans for visual review and [counts consecutive full calendar months](docs/evidence-audit.md#calendar-coverage) from selected evidence fields.
+AnchorDoc 0.12.0 [samples deep outlines and long page ranges](docs/evidence-audit.md#search-and-budgets), flags possible scans for visual review and [counts consecutive full calendar months](docs/evidence-audit.md#calendar-coverage) from selected evidence fields.
 
 Try [multi-PDF verification](docs/multi-document.md). Inspect [cross-file retrieval results](benchmarks/COLLECTION.md) and [local reader failures, citations and arithmetic replay](benchmarks/READERS.md).
 
@@ -311,7 +318,7 @@ If you use AnchorDoc or its reproducible benchmarks in your work, please cite vi
   author  = {Wu, HuiYang},
   title   = {AnchorDoc: Zero-Index-Cost Long-Document Context Engineering with Falsifiable Evidence Chains},
   year    = {2026},
-  version = {0.11.0},
+  version = {0.12.0},
   doi     = {10.5281/zenodo.24453580},
   url     = {https://github.com/ryanvii/AnchorDoc},
   license = {Apache-2.0}

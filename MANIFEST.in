@@ -1,0 +1,3 @@
+include examples/restore_and_trace.py
+include benchmarks/numeric-spot-check/filing.pdf
+include docs/restore-experiment.md
