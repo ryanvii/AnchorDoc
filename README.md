@@ -55,6 +55,12 @@ anchordoc verify-claim benchmarks/numeric-spot-check/filing.pdf \
 
 The report returns `FAILED` with `PERIOD_MISMATCH` at `p2:L05` (exit code 2). The answer copied the FY2024 cell. Change `1421` to `1420` and the FY2025 operand passes. This example uses a synthetic filing and runs without an API key.
 
+### Our contribution to Awesome LLM Apps
+
+We contributed the standalone [Financial Claim Verifier](https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/rag_tutorials/financial_claim_verifier) tutorial to [Awesome LLM Apps](https://github.com/Shubhamsaboo/awesome-llm-apps). The repository had over 148k stars when the maintainer [merged PR #1570](https://github.com/Shubhamsaboo/awesome-llm-apps/pull/1570).
+
+In the tutorial, an AI cites the right page and calculates gross margin correctly, but uses the FY2024 column. It reports **30%** for FY2025. Checking the year on each input gives **25%**. You can run the example without AnchorDoc or an API key.
+
 ### Following a footnote across pages
 
 > **The moment AnchorDoc is built for:** Ask *"Did FY2024 Gross Margin expand vs FY2023 after excluding one-time restructuring charges?"* On Round 1, reading the MD&A (Page 1) and Income Statement (Page 2) shows Reported GAAP Gross Margin rose from `36.0%` to `40.0%` (**`+4.0 pp` — looks like YES**). Instead of stopping there, AnchorDoc's Sufficiency Gate detects an unresolved cross-reference (`See Note 7`) needed to know how much restructuring was booked inside Cost of Goods Sold, issues a targeted Round-2 read of **Page 6 (`Note 7`)**, recomputes Adjusted Gross Margin across Page 2 + Page 6 cells (`46.0% → 41.0%`), and **flips the answer to NO (`-5.0 pp` contraction)** — or, if `Note 7` is removed from the PDF, explicitly returns `PARTIALLY_VERIFIED` (`GAAP +4.0 pp verified; adjusted margin has INSUFFICIENT_EVIDENCE`).

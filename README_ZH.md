@@ -55,6 +55,12 @@ anchordoc verify-claim benchmarks/numeric-spot-check/filing.pdf \
 
 报告返回 `FAILED` 和 `PERIOD_MISMATCH`，定位到第 2 页第 5 行（`p2:L05`，退出码为 2）。答案抄的是 FY2024 那一列。把命令里的 `1421` 改成 `1420`，FY2025 的这项取数就会通过。这个例子使用合成财报，无需 API Key。
 
+### 我们为 Awesome LLM Apps 贡献的教程
+
+我们为 [Awesome LLM Apps](https://github.com/Shubhamsaboo/awesome-llm-apps) 编写了独立教程 [Financial Claim Verifier](https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/rag_tutorials/financial_claim_verifier)。[PR #1570 合并](https://github.com/Shubhamsaboo/awesome-llm-apps/pull/1570)时，该仓库已有超过 14.8 万颗星。
+
+教程里的 AI 引对了页码，计算过程也没错，却取了 FY2024 那一列的数字，报出 FY2025 毛利率为 **30%**。逐一核对营收和成本所属的年份后，重算得到 **25%**。运行这个示例无需安装 AnchorDoc，也不需要 API Key。
+
 ### 沿着附注跨页核对毛利率
 
 > **AnchorDoc 最核心的一幕：** 假设你问 *“剔除一次性重组费用后，FY2024 毛利率相对 FY2023 是否扩张？”* 第一轮读完综述（第 1 页）和利润表（第 2 页），报表毛利率从 `36.0%` 升至 `40.0%`（**`+4.0 pp`，表面看是“扩张”**）。但 AnchorDoc 的证据充分性检查发现：利润表与正文指向未读附注 **`See Note 7`**，还缺“多少重组费用计入了营业成本（COGS）”的归属口径，于是自动发起第二轮补查命中 **第 6 页（`Note 7`）**，跨第 2 页与第 6 页单元格重算调整后毛利率（`46.0% → 41.0%`），**多读一页直接把答案反转成“否（收缩 `-5.0 pp`）”**；如果把 `Note 7` 从 PDF 里抽掉，系统则诚实输出 `PARTIALLY_VERIFIED`（确认报表毛利率上升 `+4.0 pp`，调整后口径因缺附注 `INSUFFICIENT_EVIDENCE`，绝不编造）。
