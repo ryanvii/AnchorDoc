@@ -1,6 +1,6 @@
 # Evidence checks for text PDFs
 
-Version 0.10.0 adds page-local quote verification and bounded follow-up for missing exhibits. They apply to `FactAdjudicator.audit_compliance_item`, `anchordoc audit` and `ProcurementAuditAdapter.audit_submission`. Numeric QA and the four MCP tools keep their existing interfaces.
+Use `anchordoc audit` to check quotes on the cited page and search for missing exhibits within a page budget. The same checks are available through `FactAdjudicator.audit_compliance_item` and `ProcurementAuditAdapter.audit_submission`.
 
 ## Try it
 
@@ -11,7 +11,7 @@ python3 -m pip install -e .
 python3 examples/evidence_followup.py --out results/evidence
 ```
 
-For a model-backed run, configure the model as described in the README. Edit [the sample checklist](../examples/evidence_checklist.json) first. A configured remote model receives the requirement and document excerpts. Use documents you can share with that provider.
+For a model-backed run, follow the [model configuration guide](usage.md#model-backed-queries). Edit [the sample checklist](../examples/evidence_checklist.json) first. A configured remote model receives the requirement and document excerpts. Use documents you can share with that provider.
 
 ```sh
 anchordoc audit submission.pdf --checklist examples/evidence_checklist.json \
