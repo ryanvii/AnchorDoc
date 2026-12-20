@@ -19,6 +19,18 @@ AnchorDoc lets agents read PDFs in stages. Start with the outline, search for a 
 
 For PDFs with extractable text, navigation, lexical search and verification run locally without an LLM or vector database. Use them on their own or after an existing RAG pipeline.
 
+## AnchorDoc vs. chunk-based RAG
+
+Across 150 FinanceBench questions on 84 filings, AnchorDoc outperformed the BGE baseline by **46 percentage points** in end-to-end accuracy.
+
+| Method | All evidence pages in top 5 | Answer accuracy | Avg. prompt tokens |
+| --- | ---: | ---: | ---: |
+| Keyword RAG (BM25) | 32.0% | 33.3% | 1,313 |
+| Vector RAG (BGE) | 48.7% | 39.3% | ~1,400 |
+| **AnchorDoc v0.6** | **89.3%** | **85.3%** | 10,780 |
+
+All three used `deepseek-v4-flash`. AnchorDoc retrieved more complete evidence at the cost of more prompt tokens per question. [Methodology and historical results](benchmarks/LEADERBOARD.md#11-retrieval--end-to-end-comparison-all-150--150-official-questions)
+
 ## Quickstart
 
 **Did gross margin improve after excluding restructuring charges?** The income statement alone suggests it did. Note 7 on page 6 changes the answer.
