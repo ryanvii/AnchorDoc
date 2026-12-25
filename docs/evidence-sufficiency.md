@@ -32,6 +32,16 @@ Without Note 7, the four cells on page 2 still support the reported increase. Th
 | MCP | The [host agent](usage.md#mcp-clients) decides whether to call the tools again. |
 | Structured claim | The [verifier](usage.md#checking-a-calculation) checks supplied evidence and reports the scope of its result. |
 
+## When to stop reading
+
+The [Progressive Document Navigation and Deterministic Verification](https://github.com/nibzard/awesome-agentic-patterns/blob/main/patterns/progressive-document-navigation-and-verification.md) pattern in **Awesome Agentic Patterns** uses AnchorDoc to illustrate how a verification result guides the next read.
+
+- **Accept** the adjusted margin once all six inputs match their source rows, years and units, and the calculation checks out.
+- **Correct** a conflicting input. If a value comes from the [wrong year](../README.md#python), show the conflicting cell and recompute with the correct one.
+- **Read more** if a required input is missing and the page budget allows it. If the search ends without Note 7, report the verified figures and leave the adjustment unresolved.
+
+The AnchorDoc maintainer contributed the pattern in [PR #196](https://github.com/nibzard/awesome-agentic-patterns/pull/196). The catalog lists it as `proposed` with a `low` evidence grade because the full workflow still needs independent replication.
+
 ## Open questions
 
 How should a general reader distinguish a missing comparison year from one that is present under a different heading? When should it request a page image or stop for human review? These are research questions. A useful evaluation would pair documents with and without the required evidence and record incorrect acceptances, unnecessary page reads and unresolved cases separately.
