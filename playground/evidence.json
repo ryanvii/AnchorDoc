@@ -1,0 +1,139 @@
+{
+  "source": "https://www.apple.com/newsroom/pdfs/fy2024-q4/FY24_Q4_Consolidated_Financial_Statements.pdf",
+  "sha256": "af9646018330484238d357f1168ae74194fd768f4ea9921e4b2828c88309320c",
+  "page": 2,
+  "cells": {
+    "assets": {
+      "2024": 152987,
+      "2023": 143566
+    },
+    "stock": {
+      "2024": 7286,
+      "2023": 6331
+    }
+  },
+  "checks": {
+    "2024/152987/7286": {
+      "verdict": "VERIFIED",
+      "errors": [],
+      "result": 145701.0,
+      "anchors": [
+        "p2:L16",
+        "p2:L14"
+      ],
+      "matched": [
+        true,
+        true
+      ]
+    },
+    "2024/152987/6331": {
+      "verdict": "FAILED",
+      "errors": [
+        "PERIOD_MISMATCH",
+        "FORMULA_OPERAND_UNBOUND"
+      ],
+      "result": null,
+      "anchors": [
+        "p2:L16",
+        "p2:L14"
+      ],
+      "matched": [
+        true,
+        false
+      ]
+    },
+    "2024/143566/7286": {
+      "verdict": "FAILED",
+      "errors": [
+        "PERIOD_MISMATCH",
+        "FORMULA_OPERAND_UNBOUND"
+      ],
+      "result": null,
+      "anchors": [
+        "p2:L16",
+        "p2:L14"
+      ],
+      "matched": [
+        false,
+        true
+      ]
+    },
+    "2024/143566/6331": {
+      "verdict": "FAILED",
+      "errors": [
+        "PERIOD_MISMATCH",
+        "FORMULA_OPERAND_UNBOUND"
+      ],
+      "result": null,
+      "anchors": [
+        "p2:L16",
+        "p2:L14"
+      ],
+      "matched": [
+        false,
+        false
+      ]
+    },
+    "2023/152987/7286": {
+      "verdict": "FAILED",
+      "errors": [
+        "PERIOD_MISMATCH",
+        "FORMULA_OPERAND_UNBOUND"
+      ],
+      "result": null,
+      "anchors": [
+        "p2:L16",
+        "p2:L14"
+      ],
+      "matched": [
+        false,
+        false
+      ]
+    },
+    "2023/152987/6331": {
+      "verdict": "FAILED",
+      "errors": [
+        "PERIOD_MISMATCH",
+        "FORMULA_OPERAND_UNBOUND"
+      ],
+      "result": null,
+      "anchors": [
+        "p2:L16",
+        "p2:L14"
+      ],
+      "matched": [
+        false,
+        true
+      ]
+    },
+    "2023/143566/7286": {
+      "verdict": "FAILED",
+      "errors": [
+        "PERIOD_MISMATCH",
+        "FORMULA_OPERAND_UNBOUND"
+      ],
+      "result": null,
+      "anchors": [
+        "p2:L16",
+        "p2:L14"
+      ],
+      "matched": [
+        true,
+        false
+      ]
+    },
+    "2023/143566/6331": {
+      "verdict": "VERIFIED",
+      "errors": [],
+      "result": 137235.0,
+      "anchors": [
+        "p2:L16",
+        "p2:L14"
+      ],
+      "matched": [
+        true,
+        true
+      ]
+    }
+  }
+}

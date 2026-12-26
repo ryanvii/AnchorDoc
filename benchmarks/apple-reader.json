@@ -1,0 +1,31 @@
+{
+  "sha256": "af9646018330484238d357f1168ae74194fd768f4ea9921e4b2828c88309320c",
+  "model": "qwen2.5:1.5b",
+  "options": {
+    "temperature": 0,
+    "seed": 42,
+    "num_ctx": 4096,
+    "num_predict": 140
+  },
+  "prompt": "Use only page 2 below. For {year}, what were Apple's total current assets excluding inventories, in millions of USD? Copy total current assets and inventories separately, then subtract inventories. Return JSON only with keys assets, stock and total (integer values, no commas).\n\n",
+  "runs": [
+    {
+      "year": "2024",
+      "response": "{\n  \"assets\": 152987,\n  \"stock\": 7286,\n  \"total\": 143566\n}",
+      "verdict": "FAILED",
+      "errors": [
+        "FORMULA_MISMATCH"
+      ]
+    },
+    {
+      "year": "2023",
+      "response": "{\n  \"assets\": 152987,\n  \"stock\": 143566,\n  \"total\": 119421\n}",
+      "verdict": "FAILED",
+      "errors": [
+        "PERIOD_MISMATCH",
+        "ROW_LABEL_MISMATCH",
+        "FORMULA_OPERAND_UNBOUND"
+      ]
+    }
+  ]
+}

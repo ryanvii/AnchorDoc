@@ -27,6 +27,7 @@ import math
 import operator
 import re
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any, Sequence
 
@@ -236,6 +237,37 @@ class ParsedRow:
     table_unit: tuple[str, float] | None
 
 
+_MONTHS = "January February March April May June July August September October November December".lower().split()
+
+
+def _balance_sheet_dates(lines: list[str], start: int) -> list[str]:
+    """Recognize PDFium's alternating month/day and year lines on a dated balance sheet."""
+    if start < 2 or not detect_page_unit(lines[start - 1]):
+        return []
+    if not re.search(r"\b(balance sheets?|statements? of financial position)\b", lines[start - 2], re.I):
+        return []
+    years = []
+    pos = start
+    while pos < len(lines):
+        stamp = re.fullmatch(r"([A-Za-z]+)\s+(\d{1,2}),", lines[pos].strip())
+        if not stamp:
+            break
+        if pos + 1 >= len(lines):
+            return []
+        year = lines[pos + 1].strip()
+        if not re.fullmatch(r"(?:19|20)\d{2}", year) or year in years:
+            return []
+        try:
+            date(int(year), _MONTHS.index(stamp[1].lower()) + 1, int(stamp[2]))
+        except ValueError:
+            return []
+        years.append(year)
+        pos += 2
+    if len(years) < 2 or pos >= len(lines) or not lines[pos].strip().endswith(":"):
+        return []
+    return years
+
+
 def _fold_year_headers(lines: list[str]) -> None:
     """Fold consecutive date columns below 'Years ended', preserving physical line IDs."""
     for i, line in enumerate(lines):
@@ -261,6 +293,7 @@ def parse_page_rows(page: int, page_text: str) -> list[ParsedRow]:
     lines = (page_text or "").splitlines()
     _fold_year_headers(lines)
     active_periods: list[str] = []
+    dated_width = 0
     active_unit = None
     saw_table_values = False
     rows: list[ParsedRow] = []
@@ -269,15 +302,25 @@ def parse_page_rows(page: int, page_text: str) -> list[ParsedRow]:
         stripped = raw.strip()
         if not stripped:
             continue
+        if stripped.endswith(",") and (years := _balance_sheet_dates(lines, idx - 1)):
+            active_periods = years
+            dated_width = len(years)
+            # Skip the remaining date fragments without renumbering the source lines.
+            lines[idx:idx + 2 * dated_width - 1] = [""] * (2 * dated_width - 1)
+            continue
         lu = detect_page_unit(stripped)
         # Unit declarations apply forward within a table. Narrative mentions
         # and numbered section headings cannot supply units for monetary cells.
         section = re.match(r"^(?:(?:item|section|chapter|note|page)\s+\d+\b[.:]?|\d+[.)](?=\s|$))", stripped, re.I)
         if section:
+            dated_width = 0
             saw_table_values = False
             active_unit = None
             active_periods = []
         if lu and (stripped.endswith(")") or re.match(r"^(?:amounts? |figures? |values? |\$ )?in\s|^单位", stripped, re.I)):
+            if dated_width:
+                active_periods = []
+                dated_width = 0
             active_unit = lu
             saw_table_values = False
 
@@ -290,6 +333,7 @@ def parse_page_rows(page: int, page_text: str) -> list[ParsedRow]:
             if not (not pct and 1900 <= v <= 2100 and float(int(v)) == v)
         ]
         if len(periods) >= 2 and not non_year_nums:
+            dated_width = 0
             active_periods = periods
             continue
 
@@ -310,6 +354,7 @@ def parse_page_rows(page: int, page_text: str) -> list[ParsedRow]:
                 row_vals.append((v, pct, raw_tok))
 
         if saw_table_values and not row_vals and not lu and not periods:
+            dated_width = 0
             active_unit = None
             active_periods = []
             saw_table_values = False
@@ -323,6 +368,9 @@ def parse_page_rows(page: int, page_text: str) -> list[ParsedRow]:
                 inline_scale = re.search(r"\d\s*(thousands?|millions?|billions?)\b", data_line, re.I)
                 if inline_scale:
                     row_unit = normalize_unit(inline_scale[1])
+            row_periods = active_periods or inline_periods
+            if dated_width and len(row_vals) != dated_width:
+                row_periods = []
             rows.append(
                 ParsedRow(
                     page=page,
@@ -330,7 +378,7 @@ def parse_page_rows(page: int, page_text: str) -> list[ParsedRow]:
                     raw_line=stripped,
                     label=label_part,
                     values=row_vals,
-                    periods=list(active_periods) if active_periods else inline_periods,
+                    periods=list(row_periods),
                     table_unit=row_unit,
                 )
             )

@@ -13,6 +13,10 @@
 
 [English](README.md) · [快速上手](#快速上手) · [MCP](#mcp) · [Python](#python) · [Restore](#restore) · [基准测试](#基准测试)
 
+**[在线核验苹果财报](https://ryanvii.github.io/AnchorDoc/?lang=zh) · [看 20 秒演示](https://ryanvii.github.io/AnchorDoc/demo-zh.mp4)**
+
+减法算对了，答案为什么还差 84.66 亿美元？
+
 </div>
 
 AnchorDoc 让 Agent 按需阅读 PDF。先看目录，再找表格和附注，最后对照原文核实引文、复算结果。每个匹配的数字都可以追溯到 PDF 的页码和文本行。
@@ -55,7 +59,7 @@ python examples/quickstart_verify.py
 
 如果只想查看自己的 PDF，运行 `python -m pip install anchordoc` 安装，再用 `anchordoc outline report.pdf` 查看目录。
 
-[查看计算过程](docs/evidence-sufficiency.md) · [演示动图](assets/demo_preview.gif) · [命令行指南](docs/usage.md)
+[查看计算过程](docs/evidence-sufficiency.md) · [复现苹果财报核验](docs/playground.md) · [命令行指南](docs/usage.md)
 
 ## MCP
 

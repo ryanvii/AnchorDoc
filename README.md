@@ -13,6 +13,10 @@
 
 [简体中文](README_ZH.md) · [Quickstart](#quickstart) · [MCP](#mcp) · [Python](#python) · [Restore](#restore) · [Benchmarks](#benchmarks)
 
+**[Try the Apple balance sheet demo](https://ryanvii.github.io/AnchorDoc/) · [Watch in 20 seconds](https://ryanvii.github.io/AnchorDoc/demo.mp4)**
+
+The subtraction is correct. Can you spot why the answer is off by $8.466 billion?
+
 </div>
 
 AnchorDoc lets agents read PDFs in stages. Start with the outline, search for a row or footnote, then check the quoted text and recalculate the answer. Each matched value points back to a page and line.
@@ -55,7 +59,7 @@ With Note 7, the example follows the reference and verifies the decline using si
 
 To skip the clone and use your own PDF, install with `python -m pip install anchordoc` and run `anchordoc outline report.pdf`.
 
-[How the calculation works](docs/evidence-sufficiency.md) · [Watch the demo](assets/demo_preview.gif) · [CLI guide](docs/usage.md)
+[How the calculation works](docs/evidence-sufficiency.md) · [Reproduce the Apple check](docs/playground.md) · [CLI guide](docs/usage.md)
 
 ## MCP
 

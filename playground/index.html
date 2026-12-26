@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Check two numbers against Apple's public balance sheet. Trace a wrong-year answer to its PDF cells and recompute it in your browser.">
+<meta name="referrer" content="no-referrer">
+<meta property="og:url" content="https://ryanvii.github.io/AnchorDoc/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta property="og:title" content="Right page. Wrong year? · AnchorDoc">
+<meta property="og:description" content="Try an interactive PDF evidence check on Apple's FY2024 balance sheet. No sign-in or API key.">
+<meta property="og:image" content="https://ryanvii.github.io/AnchorDoc/preview.png">
+<title>AnchorDoc · PDF verification playground</title>
+<link rel="icon" href="mark.png">
+<link rel="stylesheet" href="style.css">
+<script defer src="app.js"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+<a class="brand" href="https://github.com/ryanvii/AnchorDoc"><img src="mark.png" alt="" width="34" height="34">AnchorDoc</a>
+<span class="divider">/</span><span class="subbrand" data-t="play">Playground</span>
+<a class="lang" href="?lang=zh" id="lang" lang="zh">中文</a>
+<a class="github" href="https://github.com/ryanvii/AnchorDoc" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 3 6.3 7 1-5 4.9 1.2 7-6.2-3.4-6.2 3.4 1.2-7-5-4.9 7-1Z"/></svg><span data-t="star">Star on GitHub</span></a>
+</div></header>
+<main class="wrap">
+<section class="intro">
+<div><h1><span data-t="first">Right page.</span> <em data-t="second">Wrong year?</em></h1>
+<p data-t="lead">Check a draft answer against the cells in Apple’s balance sheet.</p></div>
+<div class="cases" role="group" aria-label="Examples">
+<button id="wrong" data-t="wrong" aria-pressed="true">Wrong year</button>
+<button id="math" data-t="math" aria-pressed="false">Math error</button>
+<button id="good" data-t="good" aria-pressed="false">Correct</button>
+</div>
+</section>
+<div class="layout">
+<section class="source panel">
+<div class="row file">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h8l5 5v15H5V2h1m8 0v6h5M9 12h6m-6 4h6"/></svg>
+<strong data-t="file">Apple FY2024 · Financial statements</strong>
+<a id="pdf" target="_blank" rel="noopener" data-t="page">PDF · p. 2 ↗</a>
+</div>
+<div class="paper" id="paper">
+<img width="1608" height="678" alt="Apple financial statement, page 2. Total current assets in 2024 and 2023 were 152,987 and 143,566 million USD. Inventories were 7,286 and 6,331 million USD." src="balance-sheet.png">
+</div>
+<div class="row key">
+<span class="legend" id="legend" data-t="selected">Selected cells</span>
+<span class="legend correct" id="expected" hidden data-t="expected">2024 evidence</span>
+<span class="note" data-t="crop">Original PDF excerpt</span>
+</div>
+<div class="result" id="result" role="status" aria-live="polite" aria-atomic="true">
+<div class="row"><span id="symbol">i</span><strong id="status" data-t="ready">Ready to check</strong><code id="code"></code></div>
+<p id="reason" data-t="hint">The highlighted cells are the inputs to the draft. Check the year above each one.</p>
+<div id="equation"></div>
+</div>
+</section>
+<section class="claim panel">
+<div class="row"><span class="tag" data-t="answer">DRAFT ANSWER</span><button id="reset" data-t="reset">↺ Reset</button></div>
+<h2 data-t="question">What were Apple’s current assets excluding inventories in 2024?</h2>
+<p class="unit" data-t="unit">USD millions · September 28, 2024</p>
+<form id="form">
+<label><span data-t="assets">Total current assets</span><select id="assets" required></select></label>
+<label><span data-t="stock">− Inventories</span><select id="stock" required></select></label>
+<label class="total"><span data-t="total">Draft total</span><input type="text" id="total" autocomplete="off" maxlength="12" inputmode="numeric" aria-describedby="help" required></label>
+<p id="help"><span id="tip" data-t="help">Choose either column’s values or edit the total.</span> <a id="record" href="https://github.com/ryanvii/AnchorDoc/blob/main/benchmarks/apple-reader.json" target="_blank" rel="noopener" hidden>Qwen2.5 1.5B output ↗</a></p>
+<button id="verify" type="submit" disabled><span data-t="verify">Verify against PDF</span><span aria-hidden="true">→</span></button>
+</form>
+</section>
+</div>
+<noscript>This playground requires JavaScript. <a href="https://github.com/ryanvii/AnchorDoc">Run the Python examples instead.</a></noscript>
+<footer>
+<details><summary data-t="how">How this demo works</summary>
+<p data-t="method">These are prepared examples. AnchorDoc checked all four pairs of source cells in Python. This page replays those records and checks the integer subtraction in your browser. It accepts no files and makes no model calls.</p>
+<a href="https://github.com/ryanvii/AnchorDoc/issues/new" data-t="feedback">Give feedback ↗</a> · <a href="evidence.json" data-t="records">Evidence records ↗</a> · <a href="https://github.com/ryanvii/AnchorDoc/blob/main/docs/playground.md" data-t="reproduce">Reproduce in Python ↗</a>
+</details>
+<a href="https://github.com/ryanvii/AnchorDoc#quickstart" data-t="cta">Try AnchorDoc on your own PDF ↗</a>
+</footer>
+</main>
+</body>
+</html>
